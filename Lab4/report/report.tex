@@ -751,6 +751,10 @@ Relay & Pinggy TCP forward over an outbound SSH connection; free 60-minute tunne
 \label{tab:android-env}
 \end{table}
 
+The Windows PC in this run is listed separately in Table~\ref{tab:android-env};
+its address and .NET patch level differ from Desktop~A in Table~\ref{tab:env},
+which belongs to the earlier two-desktop run.
+
 \textbf{Network setup.} The phone and the PC are on the same Wi-Fi subnet and
 answer \texttt{ping}, but both hosts refuse inbound TCP: the Android app sandbox
 does not forward the port to the proot network, and the Windows firewall has no
