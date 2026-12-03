@@ -1,7 +1,8 @@
 # Lab 4 — Android ↔ Windows cross-device validation (2026-12-03)
 
-This run checks the **current `main` code** (`bbde83e`, 2026-11-27) after the
-concurrency, persistence and authentication fixes. It repeats the three lab
+This run checks the **tested `main` code** (`bbde83e`, 2026-11-27; later
+commits are documentation and evidence only) after the concurrency,
+persistence and authentication fixes. It repeats the three lab
 tasks across two devices and adds cross-language checks with the C#
 implementations.
 
@@ -178,10 +179,12 @@ the same gRPC relay. The phone's Go publisher and subscriber used topic
 Files: `part2-grpc/csharp-broker-phone-clients/`.
 
 Note: both C# brokers use a `broker-data` directory relative to the working
-directory. The C# HTTP run and an early C# gRPC attempt shared the build
-folder's `grades` data; the reported C# gRPC restart evidence uses the separate
-`csharpcheck` topic and its own persisted file, so the shared `grades` data is
-not used as evidence.
+directory, so the C# HTTP run and an early C# gRPC attempt used the same path
+sequentially; the HTTP data was cleared before that attempt. The reported C#
+gRPC restart evidence uses the separate `csharpcheck` topic and its own
+persisted file, so the earlier `grades` data is not used as evidence. The C#
+broker writes request/delivery lines to its console; the retained evidence for
+this row is the client output and `csharpcheck-messages.json`.
 
 ### 7. C# gRPC clients with the Go phone broker
 
@@ -232,8 +235,8 @@ delivered all three messages after the drop. Files: `part1-http/resilience/`,
 ## Reproduce
 
 1. Build the Go binaries on the phone (`go build` in each `go/` folder) and on
-   the PC (same, for `windows/amd64`), or use `dist/linux-arm64/` and
-   `dist/win-test/`.
+   the PC (same, for `windows/amd64`), or use the phone build tree's
+   `dist/linux-arm64/` and the PC's `dist/win-test/`.
 2. Start a broker with `-addr 0.0.0.0:8080` (HTTP) or `:5000` (gRPC), a data
    directory and `tokens.txt`.
 3. If the hosts cannot accept inbound TCP, start a Pinggy remote forward for the

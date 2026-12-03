@@ -1,0 +1,4 @@
+Subscribing to 127.0.0.1:15002 topic=grades
+[grades] phone: grpc after drop 1
+[grades] phone: grpc after drop 2
+[grades] phone: grpc after drop 3

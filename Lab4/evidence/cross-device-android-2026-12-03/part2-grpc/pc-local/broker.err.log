@@ -1,0 +1,8 @@
+2026/12/03 22:43:24 gRPC broker listening on 127.0.0.1:15000
+2026/12/03 22:43:25 Subscriber added topic=grades 127.0.0.1:42045
+2026/12/03 22:43:26 Publish id=1 topic=grades from 127.0.0.1:42046
+2026/12/03 22:43:26 Delivered id=1 topic=grades to 127.0.0.1:42045
+2026/12/03 22:43:26 Publish id=2 topic=grades from 127.0.0.1:42046
+2026/12/03 22:43:26 Delivered id=2 topic=grades to 127.0.0.1:42045
+2026/12/03 22:43:27 Publish rejected topic=grades from 127.0.0.1:42047: rpc error: code = Unauthenticated desc = missing token
+2026/12/03 22:43:27 Publish rejected topic=news from 127.0.0.1:42048: rpc error: code = PermissionDenied desc = topic not allowed

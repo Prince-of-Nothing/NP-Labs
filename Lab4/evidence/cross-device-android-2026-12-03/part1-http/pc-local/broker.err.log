@@ -1,0 +1,13 @@
+2026/12/03 22:43:03 Broker listening on 127.0.0.1:18080
+2026/12/03 22:43:04 GET /topics/grades/stream from 127.0.0.1:42032
+2026/12/03 22:43:04 Subscriber added topic=grades 127.0.0.1:42032
+2026/12/03 22:43:05 POST /topics/grades/messages from 127.0.0.1:42033
+2026/12/03 22:43:05 Publish accepted id=1 topic=grades from 127.0.0.1:42033
+2026/12/03 22:43:05 Delivered id=1 topic=grades to 127.0.0.1:42032
+2026/12/03 22:43:05 POST /topics/grades/messages from 127.0.0.1:42033
+2026/12/03 22:43:05 Delivered id=2 topic=grades to 127.0.0.1:42032
+2026/12/03 22:43:05 Publish accepted id=2 topic=grades from 127.0.0.1:42033
+2026/12/03 22:43:06 POST /topics/grades/messages from 127.0.0.1:42034
+2026/12/03 22:43:06 Publish unauthorized (no token) 127.0.0.1:42034 topic=grades
+2026/12/03 22:43:06 POST /topics/news/messages from 127.0.0.1:42035
+2026/12/03 22:43:06 Publish forbidden 127.0.0.1:42035 topic=news

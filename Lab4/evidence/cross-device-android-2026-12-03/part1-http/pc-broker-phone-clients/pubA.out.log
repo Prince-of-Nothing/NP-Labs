@@ -1,0 +1,6 @@
+Publishing to http://lpbbe-92-115-24-1.run.pinggy-free.link:45669 topic=grades as Phone-A. Type lines:
+202 202 Accepted: {"id":2,"topic":"grades","sender":"phone","body":"Phone-A message 1","time":"2026-12-03T20:52:18.5646291Z"}
+202 202 Accepted: {"id":4,"topic":"grades","sender":"phone","body":"Phone-A message 2","time":"2026-12-03T20:52:19.8611064Z"}
+202 202 Accepted: {"id":5,"topic":"grades","sender":"phone","body":"Phone-A message 3","time":"2026-12-03T20:52:20.5804062Z"}
+202 202 Accepted: {"id":7,"topic":"grades","sender":"phone","body":"Phone-A message 4","time":"2026-12-03T20:52:21.4724917Z"}
+202 202 Accepted: {"id":9,"topic":"grades","sender":"phone","body":"Phone-A message 5","time":"2026-12-03T20:52:21.8632334Z"}

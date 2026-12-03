@@ -1,0 +1,39 @@
+2026/12/03 22:56:22 gRPC broker listening on 127.0.0.1:5000
+2026/12/03 22:56:45 Subscriber added topic=grades 127.0.0.1:42495
+2026/12/03 22:56:45 Subscriber added topic=grades 127.0.0.1:42496
+2026/12/03 22:56:47 Publish id=1 topic=grades from 127.0.0.1:42499
+2026/12/03 22:56:47 Delivered id=1 topic=grades to 127.0.0.1:42495
+2026/12/03 22:56:47 Delivered id=1 topic=grades to 127.0.0.1:42496
+2026/12/03 22:56:47 Publish id=2 topic=grades from 127.0.0.1:42501
+2026/12/03 22:56:47 Delivered id=2 topic=grades to 127.0.0.1:42495
+2026/12/03 22:56:47 Delivered id=2 topic=grades to 127.0.0.1:42496
+2026/12/03 22:56:48 Publish id=3 topic=grades from 127.0.0.1:42501
+2026/12/03 22:56:48 Delivered id=3 topic=grades to 127.0.0.1:42495
+2026/12/03 22:56:48 Delivered id=3 topic=grades to 127.0.0.1:42496
+2026/12/03 22:56:48 Publish id=4 topic=grades from 127.0.0.1:42499
+2026/12/03 22:56:48 Delivered id=4 topic=grades to 127.0.0.1:42495
+2026/12/03 22:56:48 Delivered id=4 topic=grades to 127.0.0.1:42496
+2026/12/03 22:56:49 Publish id=5 topic=grades from 127.0.0.1:42501
+2026/12/03 22:56:49 Delivered id=5 topic=grades to 127.0.0.1:42495
+2026/12/03 22:56:49 Delivered id=5 topic=grades to 127.0.0.1:42496
+2026/12/03 22:56:49 Publish id=6 topic=grades from 127.0.0.1:42499
+2026/12/03 22:56:49 Delivered id=6 topic=grades to 127.0.0.1:42495
+2026/12/03 22:56:49 Delivered id=6 topic=grades to 127.0.0.1:42496
+2026/12/03 22:56:49 Publish id=7 topic=grades from 127.0.0.1:42501
+2026/12/03 22:56:49 Delivered id=7 topic=grades to 127.0.0.1:42496
+2026/12/03 22:56:49 Delivered id=7 topic=grades to 127.0.0.1:42495
+2026/12/03 22:56:50 Publish id=8 topic=grades from 127.0.0.1:42499
+2026/12/03 22:56:50 Delivered id=8 topic=grades to 127.0.0.1:42496
+2026/12/03 22:56:50 Delivered id=8 topic=grades to 127.0.0.1:42495
+2026/12/03 22:56:50 Publish id=9 topic=grades from 127.0.0.1:42501
+2026/12/03 22:56:50 Delivered id=9 topic=grades to 127.0.0.1:42495
+2026/12/03 22:56:50 Delivered id=9 topic=grades to 127.0.0.1:42496
+2026/12/03 22:56:50 Publish id=10 topic=grades from 127.0.0.1:42499
+2026/12/03 22:56:50 Delivered id=10 topic=grades to 127.0.0.1:42496
+2026/12/03 22:56:50 Delivered id=10 topic=grades to 127.0.0.1:42495
+2026/12/03 22:56:53 Subscriber gone topic=grades 127.0.0.1:42495
+2026/12/03 22:56:53 Subscriber gone topic=grades 127.0.0.1:42496
+2026/12/03 22:57:00 Publish rejected topic=grades from 127.0.0.1:42508: rpc error: code = Unauthenticated desc = missing token
+2026/12/03 22:57:02 Publish rejected topic=grades from 127.0.0.1:42510: rpc error: code = Unauthenticated desc = unknown token
+2026/12/03 22:57:03 Publish rejected topic=news from 127.0.0.1:42512: rpc error: code = PermissionDenied desc = topic not allowed
+2026/12/03 22:57:05 Publish id=11 topic=grades from 127.0.0.1:42514

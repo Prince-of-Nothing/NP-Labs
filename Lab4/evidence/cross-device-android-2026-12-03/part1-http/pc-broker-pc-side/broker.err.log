@@ -1,0 +1,56 @@
+2026/12/03 22:45:48 Broker listening on 127.0.0.1:8080
+2026/12/03 22:52:06 GET /topics from 127.0.0.1:42347
+2026/12/03 22:52:16 GET /topics/grades/stream from 127.0.0.1:42354
+2026/12/03 22:52:17 Subscriber added topic=grades 127.0.0.1:42354
+2026/12/03 22:52:17 GET /topics/grades/stream from 127.0.0.1:42355
+2026/12/03 22:52:17 Subscriber added topic=grades 127.0.0.1:42355
+2026/12/03 22:52:18 POST /topics/grades/messages from 127.0.0.1:42356
+2026/12/03 22:52:18 Publish accepted id=1 topic=grades from 127.0.0.1:42356
+2026/12/03 22:52:18 POST /topics/grades/messages from 127.0.0.1:42357
+2026/12/03 22:52:18 Delivered id=1 topic=grades to 127.0.0.1:42354
+2026/12/03 22:52:18 Delivered id=1 topic=grades to 127.0.0.1:42355
+2026/12/03 22:52:18 Publish accepted id=2 topic=grades from 127.0.0.1:42357
+2026/12/03 22:52:18 Delivered id=2 topic=grades to 127.0.0.1:42355
+2026/12/03 22:52:18 Delivered id=2 topic=grades to 127.0.0.1:42354
+2026/12/03 22:52:19 POST /topics/grades/messages from 127.0.0.1:42356
+2026/12/03 22:52:19 POST /topics/grades/messages from 127.0.0.1:42357
+2026/12/03 22:52:19 Publish accepted id=3 topic=grades from 127.0.0.1:42356
+2026/12/03 22:52:19 Delivered id=3 topic=grades to 127.0.0.1:42354
+2026/12/03 22:52:19 Delivered id=3 topic=grades to 127.0.0.1:42355
+2026/12/03 22:52:20 Publish accepted id=4 topic=grades from 127.0.0.1:42357
+2026/12/03 22:52:20 Delivered id=4 topic=grades to 127.0.0.1:42354
+2026/12/03 22:52:20 Delivered id=4 topic=grades to 127.0.0.1:42355
+2026/12/03 22:52:20 POST /topics/grades/messages from 127.0.0.1:42357
+2026/12/03 22:52:20 POST /topics/grades/messages from 127.0.0.1:42356
+2026/12/03 22:52:20 Publish accepted id=5 topic=grades from 127.0.0.1:42357
+2026/12/03 22:52:20 Delivered id=5 topic=grades to 127.0.0.1:42354
+2026/12/03 22:52:20 Delivered id=5 topic=grades to 127.0.0.1:42355
+2026/12/03 22:52:21 Publish accepted id=6 topic=grades from 127.0.0.1:42356
+2026/12/03 22:52:21 Delivered id=6 topic=grades to 127.0.0.1:42354
+2026/12/03 22:52:21 Delivered id=6 topic=grades to 127.0.0.1:42355
+2026/12/03 22:52:21 POST /topics/grades/messages from 127.0.0.1:42357
+2026/12/03 22:52:21 POST /topics/grades/messages from 127.0.0.1:42356
+2026/12/03 22:52:21 Publish accepted id=7 topic=grades from 127.0.0.1:42357
+2026/12/03 22:52:21 Delivered id=7 topic=grades to 127.0.0.1:42354
+2026/12/03 22:52:21 Delivered id=7 topic=grades to 127.0.0.1:42355
+2026/12/03 22:52:21 Publish accepted id=8 topic=grades from 127.0.0.1:42356
+2026/12/03 22:52:21 Delivered id=8 topic=grades to 127.0.0.1:42354
+2026/12/03 22:52:21 Delivered id=8 topic=grades to 127.0.0.1:42355
+2026/12/03 22:52:21 POST /topics/grades/messages from 127.0.0.1:42357
+2026/12/03 22:52:21 Publish accepted id=9 topic=grades from 127.0.0.1:42357
+2026/12/03 22:52:21 Delivered id=9 topic=grades to 127.0.0.1:42354
+2026/12/03 22:52:21 Delivered id=9 topic=grades to 127.0.0.1:42355
+2026/12/03 22:52:22 POST /topics/grades/messages from 127.0.0.1:42356
+2026/12/03 22:52:22 Publish accepted id=10 topic=grades from 127.0.0.1:42356
+2026/12/03 22:52:22 Delivered id=10 topic=grades to 127.0.0.1:42354
+2026/12/03 22:52:22 Delivered id=10 topic=grades to 127.0.0.1:42355
+2026/12/03 22:52:24 Subscriber gone topic=grades 127.0.0.1:42354
+2026/12/03 22:52:24 Subscriber gone topic=grades 127.0.0.1:42355
+2026/12/03 22:52:32 POST /topics/grades/messages from 127.0.0.1:42365
+2026/12/03 22:52:32 Publish unauthorized (no token) 127.0.0.1:42365 topic=grades
+2026/12/03 22:52:33 POST /topics/grades/messages from 127.0.0.1:42366
+2026/12/03 22:52:33 Publish unauthorized (unknown token, or no tokens file) 127.0.0.1:42366 topic=grades
+2026/12/03 22:52:34 POST /topics/news/messages from 127.0.0.1:42368
+2026/12/03 22:52:34 Publish forbidden 127.0.0.1:42368 topic=news
+2026/12/03 22:52:35 POST /topics/grades/messages from 127.0.0.1:42370
+2026/12/03 22:52:35 Publish accepted id=11 topic=grades from 127.0.0.1:42370

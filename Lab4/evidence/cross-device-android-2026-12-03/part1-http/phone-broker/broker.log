@@ -1,0 +1,97 @@
+2026/12/03 20:38:08 Broker listening on 0.0.0.0:8080
+2026/12/03 20:38:09 GET /topics from 127.0.0.1:58176
+2026/12/03 20:38:48 GET /topics from 192.168.1.5:55062
+2026/12/03 20:42:41 GET /topics from [::1]:49990
+2026/12/03 20:42:42 GET /topics from [::1]:49992
+2026/12/03 20:43:54 GET /topics/grades/stream from [::1]:51238
+2026/12/03 20:43:54 Subscriber added topic=grades [::1]:51238
+2026/12/03 20:43:54 GET /topics/grades/stream from [::1]:51244
+2026/12/03 20:43:54 Subscriber added topic=grades [::1]:51244
+2026/12/03 20:43:56 POST /topics/grades/messages from [::1]:51258
+2026/12/03 20:43:56 Publish accepted id=1 topic=grades from [::1]:51258
+2026/12/03 20:43:56 Delivered id=1 topic=grades to [::1]:51238
+2026/12/03 20:43:56 Delivered id=1 topic=grades to [::1]:51244
+2026/12/03 20:43:57 POST /topics/grades/messages from [::1]:51270
+2026/12/03 20:43:57 Delivered id=2 topic=grades to [::1]:51238
+2026/12/03 20:43:57 Delivered id=2 topic=grades to [::1]:51244
+2026/12/03 20:43:57 Publish accepted id=2 topic=grades from [::1]:51270
+2026/12/03 20:43:57 POST /topics/grades/messages from [::1]:51258
+2026/12/03 20:43:57 Publish accepted id=3 topic=grades from [::1]:51258
+2026/12/03 20:43:57 Delivered id=3 topic=grades to [::1]:51238
+2026/12/03 20:43:57 Delivered id=3 topic=grades to [::1]:51244
+2026/12/03 20:43:57 POST /topics/grades/messages from [::1]:51270
+2026/12/03 20:43:57 Delivered id=4 topic=grades to [::1]:51238
+2026/12/03 20:43:57 Delivered id=4 topic=grades to [::1]:51244
+2026/12/03 20:43:57 Publish accepted id=4 topic=grades from [::1]:51270
+2026/12/03 20:43:57 POST /topics/grades/messages from [::1]:51258
+2026/12/03 20:43:57 Publish accepted id=5 topic=grades from [::1]:51258
+2026/12/03 20:43:57 Delivered id=5 topic=grades to [::1]:51238
+2026/12/03 20:43:57 Delivered id=5 topic=grades to [::1]:51244
+2026/12/03 20:43:57 POST /topics/grades/messages from [::1]:51270
+2026/12/03 20:43:57 Publish accepted id=6 topic=grades from [::1]:51270
+2026/12/03 20:43:57 Delivered id=6 topic=grades to [::1]:51238
+2026/12/03 20:43:57 Delivered id=6 topic=grades to [::1]:51244
+2026/12/03 20:43:58 POST /topics/grades/messages from [::1]:51258
+2026/12/03 20:43:58 Publish accepted id=7 topic=grades from [::1]:51258
+2026/12/03 20:43:58 Delivered id=7 topic=grades to [::1]:51238
+2026/12/03 20:43:58 Delivered id=7 topic=grades to [::1]:51244
+2026/12/03 20:43:58 POST /topics/grades/messages from [::1]:51270
+2026/12/03 20:43:58 Publish accepted id=8 topic=grades from [::1]:51270
+2026/12/03 20:43:58 Delivered id=8 topic=grades to [::1]:51238
+2026/12/03 20:43:58 Delivered id=8 topic=grades to [::1]:51244
+2026/12/03 20:43:58 POST /topics/grades/messages from [::1]:51258
+2026/12/03 20:43:58 Publish accepted id=9 topic=grades from [::1]:51258
+2026/12/03 20:43:58 Delivered id=9 topic=grades to [::1]:51238
+2026/12/03 20:43:58 Delivered id=9 topic=grades to [::1]:51244
+2026/12/03 20:43:58 POST /topics/grades/messages from [::1]:51270
+2026/12/03 20:43:58 Publish accepted id=10 topic=grades from [::1]:51270
+2026/12/03 20:43:58 Delivered id=10 topic=grades to [::1]:51238
+2026/12/03 20:43:58 Delivered id=10 topic=grades to [::1]:51244
+2026/12/03 20:44:03 Subscriber gone topic=grades [::1]:51244
+2026/12/03 20:44:03 Subscriber gone topic=grades [::1]:51238
+2026/12/03 20:44:19 POST /topics/grades/messages from [::1]:60878
+2026/12/03 20:44:19 Publish unauthorized (no token) [::1]:60878 topic=grades
+2026/12/03 20:44:20 POST /topics/grades/messages from [::1]:60888
+2026/12/03 20:44:20 Publish unauthorized (unknown token, or no tokens file) [::1]:60888 topic=grades
+2026/12/03 20:44:20 POST /topics/news/messages from [::1]:60904
+2026/12/03 20:44:20 Publish forbidden [::1]:60904 topic=news
+2026/12/03 20:44:21 POST /topics/grades/messages from [::1]:60908
+2026/12/03 20:44:21 400 invalid json from [::1]:60908 topic=grades
+2026/12/03 20:44:41 POST /topics/grades/messages from [::1]:35878
+2026/12/03 20:44:41 Publish unauthorized (no token) [::1]:35878 topic=grades
+2026/12/03 20:44:42 POST /topics/grades/messages from [::1]:35890
+2026/12/03 20:44:42 Publish unauthorized (unknown token, or no tokens file) [::1]:35890 topic=grades
+2026/12/03 20:44:43 POST /topics/news/messages from [::1]:35900
+2026/12/03 20:44:43 Publish forbidden [::1]:35900 topic=news
+2026/12/03 20:44:45 POST /topics/grades/messages from [::1]:35908
+2026/12/03 20:44:45 400 invalid json from [::1]:35908 topic=grades
+2026/12/03 20:44:59 POST /topics/grades/messages from [::1]:50768
+2026/12/03 20:44:59 Publish unauthorized (no token) [::1]:50768 topic=grades
+2026/12/03 20:45:00 POST /topics/grades/messages from [::1]:50784
+2026/12/03 20:45:00 Publish unauthorized (unknown token, or no tokens file) [::1]:50784 topic=grades
+2026/12/03 20:45:01 POST /topics/news/messages from [::1]:50790
+2026/12/03 20:45:01 Publish forbidden [::1]:50790 topic=news
+2026/12/03 20:45:02 POST /topics/grades/messages from [::1]:50798
+2026/12/03 20:45:02 Publish accepted id=11 topic=grades from [::1]:50798
+2026/12/03 20:45:13 Broker listening on 0.0.0.0:8080
+2026/12/03 20:45:14 GET /topics from 127.0.0.1:60730
+2026/12/03 20:45:24 GET /topics/grades/stream from [::1]:33130
+2026/12/03 20:45:24 Subscriber added topic=grades [::1]:33130
+2026/12/03 20:45:26 POST /topics/grades/messages from [::1]:33146
+2026/12/03 20:45:26 Publish accepted id=12 topic=grades from [::1]:33146
+2026/12/03 20:45:26 Delivered id=12 topic=grades to [::1]:33130
+2026/12/03 20:45:30 Subscriber gone topic=grades [::1]:33130
+2026/12/03 21:34:29 GET /topics from 127.0.0.1:42670
+2026/12/03 21:34:46 GET /topics/csharpcheck/stream from [::1]:50928
+2026/12/03 21:34:46 Subscriber added topic=csharpcheck [::1]:50928
+2026/12/03 21:34:47 POST /topics/csharpcheck/messages from [::1]:35472
+2026/12/03 21:34:47 Delivered id=1 topic=csharpcheck to [::1]:50928
+2026/12/03 21:34:47 Publish accepted id=1 topic=csharpcheck from [::1]:35472
+2026/12/03 21:34:48 POST /topics/csharpcheck/messages from [::1]:35472
+2026/12/03 21:34:48 Delivered id=2 topic=csharpcheck to [::1]:50928
+2026/12/03 21:34:48 Publish accepted id=2 topic=csharpcheck from [::1]:35472
+2026/12/03 21:34:51 Subscriber gone topic=csharpcheck [::1]:50928
+2026/12/03 21:35:02 POST /topics/csharpcheck/messages from [::1]:34634
+2026/12/03 21:35:02 Publish unauthorized (no token) [::1]:34634 topic=csharpcheck
+2026/12/03 21:35:03 POST /topics/grades/messages from [::1]:34648
+2026/12/03 21:35:03 Publish forbidden [::1]:34648 topic=grades

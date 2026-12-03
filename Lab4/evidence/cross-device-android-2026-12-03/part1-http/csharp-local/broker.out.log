@@ -1,0 +1,11 @@
+[23:13:46.189] Broker listening on http://127.0.0.1:18081/
+[23:13:49.639] GET /topics/grades/stream from 127.0.0.1:43023
+[23:13:49.671] Subscriber added topic=grades 127.0.0.1:43023
+[23:13:51.148] POST /topics/grades/messages from 127.0.0.1:43025
+[23:13:51.698] Delivered id=1 topic=grades to 127.0.0.1:43023: ok
+[23:13:51.698] Publish accepted id=1 topic=grades from 127.0.0.1:43025
+[23:13:51.795] POST /topics/grades/messages from 127.0.0.1:43025
+[23:13:51.813] Publish accepted id=2 topic=grades from 127.0.0.1:43025
+[23:13:51.816] Delivered id=2 topic=grades to 127.0.0.1:43023: ok
+[23:13:54.424] POST /topics/grades/messages from 127.0.0.1:43029
+[23:13:54.442] Publish unauthorized (no token) 127.0.0.1:43029 topic=grades

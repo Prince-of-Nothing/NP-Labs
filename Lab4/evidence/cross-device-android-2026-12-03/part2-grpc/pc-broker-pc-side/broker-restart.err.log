@@ -1,0 +1,5 @@
+2026/12/03 22:57:38 gRPC broker listening on 127.0.0.1:5000
+2026/12/03 22:57:48 Subscriber added topic=grades 127.0.0.1:42526
+2026/12/03 22:57:50 Publish id=12 topic=grades from 127.0.0.1:42529
+2026/12/03 22:57:50 Delivered id=12 topic=grades to 127.0.0.1:42526
+2026/12/03 22:57:53 Subscriber gone topic=grades 127.0.0.1:42526

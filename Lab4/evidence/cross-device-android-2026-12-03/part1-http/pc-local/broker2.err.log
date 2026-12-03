@@ -1,0 +1,3 @@
+2026/12/03 22:43:07 Broker listening on 127.0.0.1:18080
+2026/12/03 22:43:08 POST /topics/grades/messages from 127.0.0.1:42036
+2026/12/03 22:43:08 Publish accepted id=3 topic=grades from 127.0.0.1:42036

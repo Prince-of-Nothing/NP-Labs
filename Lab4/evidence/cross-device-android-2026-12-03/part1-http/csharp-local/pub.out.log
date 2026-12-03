@@ -1,0 +1,3 @@
+Publishing to http://127.0.0.1:18081 topic=grades as CS. Type lines:
+202 Accepted: {"id":1,"topic":"grades","sender":"phone","body":"cs hello","time":"2026-12-03T21:13:51.2215798Z"}
+202 Accepted: {"id":2,"topic":"grades","sender":"phone","body":"cs second","time":"2026-12-03T21:13:51.8016406Z"}

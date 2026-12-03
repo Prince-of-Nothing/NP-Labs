@@ -1,0 +1,50 @@
+2026/12/03 20:54:14 gRPC broker listening on 0.0.0.0:5000
+2026/12/03 20:54:43 Subscriber added topic=grades [::1]:35734
+2026/12/03 20:54:43 Subscriber added topic=grades [::1]:35746
+2026/12/03 20:54:54 Publish id=1 topic=grades from [::1]:38144
+2026/12/03 20:54:54 Delivered id=1 topic=grades to [::1]:35746
+2026/12/03 20:54:54 Delivered id=1 topic=grades to [::1]:35734
+2026/12/03 20:54:54 Publish id=2 topic=grades from [::1]:38158
+2026/12/03 20:54:54 Delivered id=2 topic=grades to [::1]:35734
+2026/12/03 20:54:54 Delivered id=2 topic=grades to [::1]:35746
+2026/12/03 20:54:54 Publish id=3 topic=grades from [::1]:38144
+2026/12/03 20:54:54 Delivered id=3 topic=grades to [::1]:35746
+2026/12/03 20:54:54 Delivered id=3 topic=grades to [::1]:35734
+2026/12/03 20:54:55 Publish id=4 topic=grades from [::1]:38158
+2026/12/03 20:54:55 Delivered id=4 topic=grades to [::1]:35734
+2026/12/03 20:54:55 Delivered id=4 topic=grades to [::1]:35746
+2026/12/03 20:54:55 Publish id=5 topic=grades from [::1]:38144
+2026/12/03 20:54:55 Delivered id=5 topic=grades to [::1]:35734
+2026/12/03 20:54:55 Delivered id=5 topic=grades to [::1]:35746
+2026/12/03 20:54:56 Delivered id=6 topic=grades to [::1]:35746
+2026/12/03 20:54:56 Delivered id=6 topic=grades to [::1]:35734
+2026/12/03 20:54:56 Publish id=6 topic=grades from [::1]:38158
+2026/12/03 20:54:56 Publish id=7 topic=grades from [::1]:38144
+2026/12/03 20:54:56 Delivered id=7 topic=grades to [::1]:35734
+2026/12/03 20:54:56 Delivered id=7 topic=grades to [::1]:35746
+2026/12/03 20:54:57 Publish id=8 topic=grades from [::1]:38158
+2026/12/03 20:54:57 Delivered id=8 topic=grades to [::1]:35734
+2026/12/03 20:54:57 Delivered id=8 topic=grades to [::1]:35746
+2026/12/03 20:54:57 Publish id=9 topic=grades from [::1]:38144
+2026/12/03 20:54:57 Delivered id=9 topic=grades to [::1]:35746
+2026/12/03 20:54:57 Delivered id=9 topic=grades to [::1]:35734
+2026/12/03 20:54:58 Publish id=10 topic=grades from [::1]:38158
+2026/12/03 20:54:58 Delivered id=10 topic=grades to [::1]:35734
+2026/12/03 20:54:58 Delivered id=10 topic=grades to [::1]:35746
+2026/12/03 20:55:02 Subscriber gone topic=grades [::1]:35734
+2026/12/03 20:55:03 Subscriber gone topic=grades [::1]:35746
+2026/12/03 20:55:19 Publish rejected topic=grades from [::1]:42122: rpc error: code = Unauthenticated desc = missing token
+2026/12/03 20:55:21 Publish rejected topic=grades from [::1]:42136: rpc error: code = Unauthenticated desc = unknown token
+2026/12/03 20:55:24 Publish rejected topic=news from [::1]:42140: rpc error: code = PermissionDenied desc = topic not allowed
+2026/12/03 20:55:27 Publish id=11 topic=grades from [::1]:42156
+2026/12/03 20:55:37 gRPC broker listening on 0.0.0.0:5000
+2026/12/03 20:55:59 Subscriber added topic=grades [::1]:59912
+2026/12/03 20:56:01 Publish id=12 topic=grades from [::1]:59924
+2026/12/03 20:56:01 Delivered id=12 topic=grades to [::1]:59912
+2026/12/03 20:56:03 Subscriber gone topic=grades [::1]:59912
+2026/12/03 21:21:13 Subscriber added topic=csharpcheck [::1]:33650
+2026/12/03 21:21:15 Publish id=1 topic=csharpcheck from [::1]:33662
+2026/12/03 21:21:15 Delivered id=1 topic=csharpcheck to [::1]:33650
+2026/12/03 21:21:16 Publish id=2 topic=csharpcheck from [::1]:33662
+2026/12/03 21:21:16 Delivered id=2 topic=csharpcheck to [::1]:33650
+2026/12/03 21:21:20 Subscriber gone topic=csharpcheck [::1]:33650

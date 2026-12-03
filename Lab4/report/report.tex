@@ -812,8 +812,10 @@ Go broker, in addition to the Go--Go matrix above; the C\# HTTP broker itself
 was exercised locally.
 
 The transcripts are in \path{Lab4/evidence/cross-device-android-2026-12-03/}:
-broker logs, publisher and subscriber outputs, authentication results,
-persisted message files and relay logs. This run closes the gap noted in
+the Go broker logs, publisher and subscriber outputs, authentication results,
+persisted message files and relay logs. The C\# broker rows retain their client
+outputs and the \path{csharpcheck} data; the C\# broker writes its request and
+delivery lines to the console. This run closes the gap noted in
 Section~\ref{sec:changes}: the post-fix code has now been measured across two
 devices. The 200-publish stress runs quoted there remain single-machine tests.
 

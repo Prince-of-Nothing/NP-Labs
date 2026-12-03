@@ -1,0 +1,6 @@
+Warning: Permanently added '[a.pinggy.io]:443' (RSA) to the list of known hosts.
+Allocated port 3 for remote forward to localhost:8080
+You are not authenticated.
+Your tunnel will expire in 60 minutes. Upgrade to Pinggy Pro to get unrestricted tunnels. https://dashboard.pinggy.io
+tcp://ngfmy-2a0d-5600-19-22--14.run.pinggy-free.link:44257
+RB: 0, SB: 0, TC: 1, AC: 1               RB: 103, SB: 120, TC: 1, AC: 1               RB: 348, SB: 120, TC: 2, AC: 2               RB: 593, SB: 465, TC: 2, AC: 2               RB: 593, SB: 810, TC: 2, AC: 1               RB: 593, SB: 810, TC: 2, AC: 0               RB: 813, SB: 810, TC: 3, AC: 1               RB: 813, SB: 921, TC: 4, AC: 1               RB: 1061, SB: 1003, TC: 4, AC: 0               

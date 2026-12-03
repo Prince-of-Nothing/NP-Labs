@@ -1,0 +1,22 @@
+2026/12/03 23:47:40 Broker listening on 127.0.0.1:18082
+2026/12/03 23:47:41 GET /topics/grades/stream from 127.0.0.1:43784
+2026/12/03 23:47:41 GET /topics/grades/stream from 127.0.0.1:43785
+2026/12/03 23:47:41 Subscriber added topic=grades 127.0.0.1:43784
+2026/12/03 23:47:41 Subscriber added topic=grades 127.0.0.1:43785
+2026/12/03 23:47:43 Subscriber gone topic=grades 127.0.0.1:43785
+2026/12/03 23:47:44 POST /topics/grades/messages from 127.0.0.1:43786
+2026/12/03 23:47:44 Publish accepted id=1 topic=grades from 127.0.0.1:43786
+2026/12/03 23:47:44 Delivered id=1 topic=grades to 127.0.0.1:43784
+2026/12/03 23:47:44 POST /topics/grades/messages from 127.0.0.1:43786
+2026/12/03 23:47:44 Publish accepted id=2 topic=grades from 127.0.0.1:43786
+2026/12/03 23:47:44 Delivered id=2 topic=grades to 127.0.0.1:43784
+2026/12/03 23:47:44 POST /topics/grades/messages from 127.0.0.1:43786
+2026/12/03 23:47:44 Publish accepted id=3 topic=grades from 127.0.0.1:43786
+2026/12/03 23:47:44 Delivered id=3 topic=grades to 127.0.0.1:43784
+2026/12/03 23:47:46 POST /topics/grades/messages from 127.0.0.1:43787
+2026/12/03 23:47:46 Publish unauthorized (no token) 127.0.0.1:43787 topic=grades
+2026/12/03 23:47:46 POST /bad/messages from 127.0.0.1:43788
+2026/12/03 23:47:46 404 POST /bad/messages from 127.0.0.1:43788
+2026/12/03 23:47:46 POST /topics/grades/messages from 127.0.0.1:43789
+2026/12/03 23:47:46 Publish accepted id=4 topic=grades from 127.0.0.1:43789
+2026/12/03 23:47:46 Delivered id=4 topic=grades to 127.0.0.1:43784

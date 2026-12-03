@@ -14,6 +14,8 @@ broker-data/
 tokens.txt
 stock-state.json
 *.log
+# Evidence logs are part of the lab evidence and must be versioned.
+!Lab*/evidence/**/*.log
 chat-*.log
 Lab2/**/metrics/
 Lab2/**/charts/

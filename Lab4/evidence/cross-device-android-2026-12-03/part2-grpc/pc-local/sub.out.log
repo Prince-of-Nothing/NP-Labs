@@ -1,0 +1,3 @@
+Subscribing to 127.0.0.1:15000 topic=grades
+[grades] phone: pc grpc hello
+[grades] phone: pc grpc second

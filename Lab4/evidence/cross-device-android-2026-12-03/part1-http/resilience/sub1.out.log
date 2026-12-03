@@ -1,0 +1,5 @@
+Subscribing to http://127.0.0.1:18082 topic=grades
+[grades] phone: after subscriber drop 1
+[grades] phone: after subscriber drop 2
+[grades] phone: after subscriber drop 3
+[grades] phone: still alive after bad requests

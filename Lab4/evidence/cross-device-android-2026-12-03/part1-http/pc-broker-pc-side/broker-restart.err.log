@@ -1,0 +1,7 @@
+2026/12/03 22:53:22 Broker listening on 127.0.0.1:8080
+2026/12/03 22:53:33 GET /topics/grades/stream from 127.0.0.1:42388
+2026/12/03 22:53:33 Subscriber added topic=grades 127.0.0.1:42388
+2026/12/03 22:53:35 POST /topics/grades/messages from 127.0.0.1:42389
+2026/12/03 22:53:35 Publish accepted id=12 topic=grades from 127.0.0.1:42389
+2026/12/03 22:53:35 Delivered id=12 topic=grades to 127.0.0.1:42388
+2026/12/03 22:53:39 Subscriber gone topic=grades 127.0.0.1:42388
