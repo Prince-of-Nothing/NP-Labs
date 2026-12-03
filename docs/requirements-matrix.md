@@ -1,7 +1,8 @@
 # Lab requirements matrix (Labs 2-4)
 
 Checked against `resources/tasks/Lab2-CoffeeShop.txt`,
-`Lab3-LANChat.txt`, and `Lab4-Broker.txt` on 2026-11-26.
+`Lab3-LANChat.txt`, and `Lab4-Broker.txt` on 2026-11-26; Lab 4 re-checked on
+2026-12-03.
 
 Status: **Pass** means the requirement is implemented and has evidence in the
 repository. **Pass with caveat** means the requirement is implemented but there
@@ -79,11 +80,14 @@ insists.
 | gRPC tokens: `Unauthenticated`, `PermissionDenied`, OK | Pass | `auth.txt` |
 | Token owner stored as sender, not client claim | Pass | C# HTTP/gRPC and Go HTTP/gRPC (Go gRPC fixed) |
 | gRPC part has no HTTP API | Pass | only `MapGrpcService` |
-| Two publishers and two subscribers on two computers | Pass | `Lab4/evidence/two-desktop-2026-11-26/` |
+| Two publishers and two subscribers on two computers | Pass | `Lab4/evidence/two-desktop-2026-11-26/`, `Lab4/evidence/cross-device-android-2026-12-03/` |
 
-Caveat: the recorded C# and Go publisher bursts did not interleave perfectly;
-the per-topic lock guarantees unique ids. Start both publishers truly
-simultaneously at the defense to show interleaving.
+Caveat: the recorded C\# and Go publisher bursts from 2026-11-26 did not
+interleave perfectly; the per-topic lock guarantees unique ids. The post-fix
+2026-12-03 Android/PC run used two publishers in both directions and recorded
+ids 1--10 with both subscribers receiving 10/10 in order. All six C\# projects
+were compiled and exercised for that run, so the earlier "C\# not compiled"
+caveat no longer applies.
 
 ## Bonuses
 
@@ -95,9 +99,13 @@ simultaneously at the defense to show interleaving.
 
 ## Remaining risks
 
-1. **Network:** at the time of this audit the two desktops are on different
-   Wi-Fi networks (`MOLDTELECOM_069` at 192.168.1.33 and `Vermilion:2.4` at
-   192.168.1.22). Connect both to the same SSID/hotspot before the defense.
+1. **Network:** the two desktops were on different Wi-Fi networks during the
+   earlier audit (`MOLDTELECOM_069` at 192.168.1.33 and `Vermilion:2.4` at
+   192.168.1.22). In the 2026-12-03 run the phone (`192.168.1.5`) and PC
+   (`192.168.1.26`) were on the same `/24`, but both hosts refused inbound TCP
+   (Android app sandbox and the Windows firewall without an elevated rule), so
+   the run used an outbound Pinggy TCP relay. Connect both devices to the same
+   SSID and open TCP 8080/5000 before the defense to show direct LAN traffic.
 2. **Lab 3 "single datagram":** see the caveat above.
 3. **Live defense:** the teacher can point at any code and ask for a small
    change. Use `KNOWLEDGE.md` and practice the live edits.
