@@ -1,0 +1,2 @@
+--- persisted after restart ---
+[{"id":1,"topic":"grades","sender":"phone","body":"pc grpc hello","time":"2026-12-03T20:43:26.4388784Z"},{"id":2,"topic":"grades","sender":"phone","body":"pc grpc second","time":"2026-12-03T20:43:26.4515093Z"},{"id":3,"topic":"grades","sender":"phone","body":"pc grpc after restart","time":"2026-12-03T20:43:29.064976Z"}]

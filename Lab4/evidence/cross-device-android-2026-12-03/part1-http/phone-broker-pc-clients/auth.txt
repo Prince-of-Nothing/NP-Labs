@@ -1,0 +1,5 @@
+﻿=== auth checks 2026-12-03T22:44:57.3035318+02:00 ===
+no-token=401
+bad-token=401
+wrong-topic=403
+valid=202

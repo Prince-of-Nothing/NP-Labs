@@ -1,0 +1,8 @@
+count=12 ids=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+{
+  "id": 12,
+  "topic": "grades",
+  "sender": "phone",
+  "body": "PC grpc after broker restart",
+  "time": "2026-12-03T20:56:01.09331209Z"
+}

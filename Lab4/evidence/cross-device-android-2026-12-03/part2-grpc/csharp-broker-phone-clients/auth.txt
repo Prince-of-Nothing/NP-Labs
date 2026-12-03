@@ -1,0 +1,5 @@
+=== C# gRPC broker auth checks from phone 2026-12-03T21:20:38+00:00 ===
+Publishing to ygbyo-92-115-24-1.run.pinggy-free.link:39357 topic=csharpcheck as Phone. Type lines:
+RPC error: rpc error: code = Unauthenticated desc = missing token
+Publishing to ygbyo-92-115-24-1.run.pinggy-free.link:39357 topic=grades as Phone. Type lines:
+RPC error: rpc error: code = PermissionDenied desc = topic not allowed

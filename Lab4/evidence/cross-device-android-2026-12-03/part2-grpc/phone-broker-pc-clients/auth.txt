@@ -1,0 +1,9 @@
+﻿=== gRPC auth checks 2026-12-03T22:55:16.3386333+02:00 ===
+Publishing to tuaog-89-238-156-198.run.pinggy-free.link:45627 topic=grades as PC. Type lines:
+RPC error: rpc error: code = Unauthenticated desc = missing token
+Publishing to tuaog-89-238-156-198.run.pinggy-free.link:45627 topic=grades as PC. Type lines:
+RPC error: rpc error: code = Unauthenticated desc = unknown token
+Publishing to tuaog-89-238-156-198.run.pinggy-free.link:45627 topic=news as PC. Type lines:
+RPC error: rpc error: code = PermissionDenied desc = topic not allowed
+Publishing to tuaog-89-238-156-198.run.pinggy-free.link:45627 topic=grades as PC. Type lines:
+Published id=11

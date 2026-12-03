@@ -1,0 +1,9 @@
+=== gRPC auth checks from phone 2026-12-03T20:57:00+00:00 ===
+Publishing to ygbyo-92-115-24-1.run.pinggy-free.link:39357 topic=grades as Phone. Type lines:
+RPC error: rpc error: code = Unauthenticated desc = missing token
+Publishing to ygbyo-92-115-24-1.run.pinggy-free.link:39357 topic=grades as Phone. Type lines:
+RPC error: rpc error: code = Unauthenticated desc = unknown token
+Publishing to ygbyo-92-115-24-1.run.pinggy-free.link:39357 topic=news as Phone. Type lines:
+RPC error: rpc error: code = PermissionDenied desc = topic not allowed
+Publishing to ygbyo-92-115-24-1.run.pinggy-free.link:39357 topic=grades as Phone. Type lines:
+Published id=11

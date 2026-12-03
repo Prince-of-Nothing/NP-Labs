@@ -1,0 +1,6 @@
+--- auth no token ---
+Publishing to 127.0.0.1:15000 topic=grades as PC. Type lines:
+RPC error: rpc error: code = Unauthenticated desc = missing token
+--- auth wrong topic ---
+Publishing to 127.0.0.1:15000 topic=news as PC. Type lines:
+RPC error: rpc error: code = PermissionDenied desc = topic not allowed

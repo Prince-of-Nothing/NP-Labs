@@ -119,6 +119,20 @@ gRPC: C# broker on the desktop + Go phone and C# desktop clients
 See [Lab4/evidence/cross-device-2026-11-26/](./evidence/cross-device-2026-11-26/README.md).
 
 
+## Post-fix Android/PC run (2026-12-03)
+
+The current `main` revision (`bbde83e`) was re-tested across an Android phone
+(Debian 13 proot, aarch64, Go 1.27.4) and the Windows PC (Go 1.27.0, .NET 10).
+Both directions and both contracts were exercised: two publishers and two
+subscribers, ids 1-10 unique, both subscribers 10/10 in order, auth
+401/401/403/202 (HTTP) and Unauthenticated/Unauthenticated/PermissionDenied/OK
+(gRPC), restart id 12 with 12 messages persisted. All six C# projects build, and
+the C# HTTP and gRPC brokers and clients also interoperate with the Go phone.
+The LAN hosts refuse inbound TCP, so a Pinggy TCP relay carried the traffic; the
+broker code is unchanged.
+See [Lab4/evidence/cross-device-android-2026-12-03/](./evidence/cross-device-android-2026-12-03/README.md).
+
+
 ## Two-desktop evidence (2026-11-26)
 
 The brokers ran on the Windows desktop (192.168.1.41) and the clients on both

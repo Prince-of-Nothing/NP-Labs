@@ -1,0 +1,3 @@
+--- auth ---
+no-token=401
+wrong-topic=403
