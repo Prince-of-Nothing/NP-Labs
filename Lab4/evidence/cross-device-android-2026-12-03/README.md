@@ -35,6 +35,7 @@ Successful relay endpoints used in this run (60-minute free tunnels):
 | Broker | Relay endpoint |
 |---|---|
 | Phone HTTP, port 8080 | `spemy-89-238-156-198.run.pinggy-free.link:45569` |
+| Phone HTTP, port 8080 (C# clients) | `ngfmy-2a0d-5600-19-22--14.run.pinggy-free.link:44257` |
 | Phone gRPC, port 5000 | `tuaog-89-238-156-198.run.pinggy-free.link:45627` |
 | PC HTTP, port 8080 | `lpbbe-92-115-24-1.run.pinggy-free.link:45669` |
 | PC gRPC, port 5000 | `ygbyo-92-115-24-1.run.pinggy-free.link:39357` |
@@ -44,8 +45,9 @@ expired; the logs are retained as evidence of the path.
 
 ## Test matrix
 
-Every row below has raw logs, publisher output, subscriber output, the broker
-log and the persisted `messages.json` in this folder.
+Rows 1–4 have full raw logs, publisher and subscriber output, broker logs and
+the persisted `messages.json`. Rows 5–11 are supplementary C#/resilience checks;
+the logs or data for each are named in its section.
 
 | # | Contract | Broker | Clients | Task 1 | Task 2 | Task 3 |
 |---|---|---|---|---|---|---|
@@ -53,8 +55,9 @@ log and the persisted `messages.json` in this folder.
 | 2 | HTTP | PC | 2 phone publishers + 2 phone subscribers | ids 1–10 unique; both subscribers 10/10 in order | 11 persisted; restart → id 12; 12 persisted | 401 / 401 / 403 / 202 |
 | 3 | gRPC | Phone | 2 PC publishers + 2 PC subscribers | ids 1–10 unique; both subscribers 10/10 in order | 11 persisted; restart → id 12; 12 persisted | Unauthenticated / Unauthenticated / PermissionDenied / OK |
 | 4 | gRPC | PC | 2 phone publishers + 2 phone subscribers | ids 1–10 unique; both subscribers 10/10 in order | 11 persisted; restart → id 12; 12 persisted | Unauthenticated / Unauthenticated / PermissionDenied / OK |
-| 5 | HTTP | PC (local) | 1 C# broker + C# clients | ids 1–2 delivered | id 3 after restart (Go local run) | no token → 401 |
-| 6 | gRPC | PC (local) | Go broker + Go clients | ids 1–2 delivered | id 3 after restart | Unauthenticated / PermissionDenied |
+| 5a | HTTP | PC (local, C#) | C# broker + C# clients | ids 1–2 delivered | — (C# HTTP broker not restart-tested) | no token → 401 |
+| 5b | HTTP | PC (local, Go) | Go broker + Go clients | ids 1–2 delivered | id 3 after restart | 401 / 403 |
+| 6 | gRPC | PC (local, Go) | Go broker + Go clients | ids 1–2 delivered | id 3 after restart | Unauthenticated / PermissionDenied |
 | 7 | gRPC | PC (C#) | Go phone publisher + subscriber | ids 1–2 delivered | restart → id 3 | Unauthenticated / PermissionDenied |
 | 8 | gRPC | Phone (Go) | C# PC publisher + subscriber | ids 1–2 delivered | — | — |
 | 9 | HTTP | Phone (Go) | C# PC publisher + subscriber | ids 1–2 delivered | — | no token 401; wrong topic 403 |
@@ -173,6 +176,12 @@ the same gRPC relay. The phone's Go publisher and subscriber used topic
   (ids 1–3).
 
 Files: `part2-grpc/csharp-broker-phone-clients/`.
+
+Note: both C# brokers use a `broker-data` directory relative to the working
+directory. The C# HTTP run and an early C# gRPC attempt shared the build
+folder's `grades` data; the reported C# gRPC restart evidence uses the separate
+`csharpcheck` topic and its own persisted file, so the shared `grades` data is
+not used as evidence.
 
 ### 7. C# gRPC clients with the Go phone broker
 

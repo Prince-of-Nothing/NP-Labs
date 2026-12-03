@@ -726,9 +726,10 @@ two devices.
 \subsection{Post-fix cross-device run: Android phone and Windows PC}\label{sec:android-run}
 % ======================================================================
 The fixes in Section~\ref{sec:changes} were made after the earlier two-device
-run, so they had only been exercised on one machine. On 2026-12-03 the current
-\texttt{main} revision (\texttt{bbde83e}) was tested across an Android phone and
-the Windows PC, in both directions and for both contracts.
+run, so they had only been exercised on one machine. On 2026-12-03 the tested
+\texttt{main} revision (\texttt{bbde83e}; later commits are documentation and
+evidence only) was exercised across an Android phone and the Windows PC, in both
+directions and for both contracts.
 
 \begin{table}[H]
 \centering
@@ -881,9 +882,10 @@ dotnet run --project publisher -- 192.168.1.41:5000 grades teacher tok-teacher
 For the Android side each Go command is cross-built for the phone's CPU, for
 example \texttt{CGO\_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o
 dist/linux-arm64/lab4-http-broker ./broker}; the six binaries used in this run
-are in \path{dist/linux-arm64/}. The C\# projects target \texttt{net10.0} and
-are built with \texttt{dotnet build <project> -c Release}; all six build with
-.NET SDK 10.0.403. The relay commands and the exact test procedure are in the
+are in the phone build tree's \path{dist/linux-arm64/} (the folder is ignored by
+Git; rebuild it with the command above). The C\# projects target
+\texttt{net10.0} and are built with \texttt{dotnet build <project> -c Release};
+all six build with .NET SDK 10.0.403. The relay commands and the exact test procedure are in the
 README of the post-fix evidence folder.
 
 \end{document}

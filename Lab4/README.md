@@ -121,7 +121,7 @@ See [Lab4/evidence/cross-device-2026-11-26/](./evidence/cross-device-2026-11-26/
 
 ## Post-fix Android/PC run (2026-12-03)
 
-The current `main` revision (`bbde83e`) was re-tested across an Android phone
+The tested `main` revision (`bbde83e`; later commits are docs/evidence only) was re-tested across an Android phone
 (Debian 13 proot, aarch64, Go 1.27.4) and the Windows PC (Go 1.27.0, .NET 10).
 Both directions and both contracts were exercised: two publishers and two
 subscribers, ids 1-10 unique, both subscribers 10/10 in order, auth
