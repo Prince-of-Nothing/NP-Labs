@@ -189,8 +189,8 @@ partitioning, replication and consumer groups. The laboratory
 excludes these features on purpose. The work covers the core semantics only:
 topics, ordering, fan-out, persistence and tokens.
 
-\textbf{HTTP streaming.} An HTTP response body can be produced incrementally
-. In Part~1 a subscriber sends a \texttt{GET} and the
+\textbf{HTTP streaming.} An HTTP response body can be produced incrementally.
+In Part~1 a subscriber sends a \texttt{GET} and the
 broker keeps the response open, writing one JSON object per line. A publish
 returns \texttt{202 Accepted} rather than \texttt{200 OK}, because the message is
 queued and not yet delivered.
@@ -581,12 +581,14 @@ cases.
 The evaluation is a controlled case study with two parts and one workload. It
 asks four questions:
 
-  \subsubsection{RQ1.} With two concurrent publishers, does every message reach every
+\begin{description}[leftmargin=2.2cm,style=nextline,itemsep=2pt]
+  \item[RQ1] With two concurrent publishers, does every message reach every
   subscriber once, in identifier order, with unique identifiers?
-  \subsubsection{RQ2.} Does a restart keep the messages and continue the identifiers?
-  \subsubsection{RQ3.} Do the token rules return the required errors, and is the stored
+  \item[RQ2] Does a restart keep the messages and continue the identifiers?
+  \item[RQ3] Do the token rules return the required errors, and is the stored
   sender the token owner?
-  \subsubsection{RQ4.} How do the HTTP and gRPC contracts compare on the same workload?
+  \item[RQ4] How do the HTTP and gRPC contracts compare on the same workload?
+\end{description}
 
 The procedure was: build both parts from a clean checkout; start the broker and
 two subscribers, one C\# and one Go, on the same topic; publish five messages
@@ -612,7 +614,7 @@ Desktop A (Windows; C\# clients; brokers) & Dinu Plesu: HP OMEN 16-wd0xxx, Windo
 Desktop B (Linux; Go clients) & Igor Boltunov: CachyOS, kernel 7.3.6-1-cachyos, x86-64; Intel Core i5-10300H, 4 cores / 8 threads; 7.6\,GiB RAM; Micron 2210 512\,GB NVMe; Wi-Fi 6, 192.168.1.22 \\
 HTTP broker & Go, port 8080, on desktop A \\
 gRPC broker & C\#, port 5000, on desktop A \\
-Runtimes &.NET 10.0.404; Go 1.27.4; Rust 1.99.1 \\
+Runtimes & .NET 10.0.404; Go 1.27.4; Rust 1.99.1 \\
 \bottomrule
 \end{tabularx}
 \caption{Test environment for the two-desktop run.}
@@ -620,8 +622,8 @@ Runtimes &.NET 10.0.404; Go 1.27.4; Rust 1.99.1 \\
 \end{table}
 
 \subsection{Results}
-Table~\ref{tab:results} collects the results of both parts. Every value comes from
-the transcripts and logs listed in Section~\ref{app:evidence}.
+Table~\ref{tab:results} collects the results of both parts. Every value is taken
+from the transcripts and logs listed in Section~\ref{app:evidence}.
 
 \begin{table}[H]
 \centering
@@ -639,7 +641,7 @@ Allowed topic & 202, id 11, sender \texttt{phone} & OK, id 11 \\
 After restart & next id 12; 12 messages on disk & next id 12; 12 messages on disk \\
 \bottomrule
 \end{tabularx}
-\caption{Results of the two-desktop run for RQ1--RQ3.}
+\caption{Results of the two-desktop run for RQ1--RQ3, for both contracts.}
 \label{tab:results}
 \end{table}
 
@@ -665,7 +667,7 @@ Persistence & temporary file and rename & the same \\
 Easy to inspect by hand & yes: \texttt{curl}, browser, logs & needs a gRPC client \\
 \bottomrule
 \end{tabularx}
-\caption{The two parts implement the same broker with different contracts.}
+\caption{Comparison of the HTTP and gRPC contracts (RQ4); both implement the same broker.}
 \label{tab:comparison}
 \end{table}
 
@@ -675,12 +677,12 @@ breaks the generated code at compile time rather than at run time, and streaming
 is a first-class call. For this small broker both are adequate. The choice in a
 real system would depend on the tools and clients around it.
 
-\subsection{Changes after the two-device run}\label{sec:changes}
-After the two-device run the code was reviewed against the laboratory sheet. Four
-faults were found and fixed in both Go brokers. The C\# brokers were changed in the
-same way. They were compiled and exercised on 2026-12-03 with .NET SDK 10.0.403
-(Section~\ref{sec:android-run}); all six projects build and the C\# HTTP and gRPC
-smoke tests pass.
+\subsection{Changes after the two-desktop run}\label{sec:changes}
+After the two-desktop run the code was reviewed against the laboratory sheet. Four
+faults were found and fixed in both Go brokers, and the C\# brokers were changed in
+the same way. The C\# projects were compiled and exercised on 2026-12-03 with
+.NET SDK 10.0.403 (Section~\ref{sec:android-run}): all six build, and the C\# HTTP
+and gRPC smoke tests pass. The four faults and their fixes were as follows.
 
 \begin{itemize}
   \item \textbf{Lost or reordered messages under concurrency.} The Go brokers wrote
@@ -700,36 +702,38 @@ smoke tests pass.
   headers at the same point. Delivery lines now name the subscriber.
 \end{itemize}
 
-Before the fixes, on one Linux machine, 2 of 12 HTTP bursts of 200 concurrent
-publishes left no \path{messages.json} and a third left it one message short. Two
-of six gRPC bursts left no file. Out-of-order deliveries occurred: 34 adjacent pairs out of
-204 deliveries (HTTP) and 490 out of 1{,}203 (gRPC). With no tokens file a publish was
-accepted with status 202.
+\textbf{Before the fixes}, on one Linux machine, 2 of 12 HTTP bursts of 200
+concurrent publishes left no \path{messages.json}, and a third left it one message
+short. Two of six gRPC bursts left no file. Out-of-order deliveries occurred: 34
+adjacent pairs out of 204 deliveries (HTTP) and 490 out of 1{,}203 (gRPC). With no
+tokens file, a publish was accepted with status 202.
 
-After the fixes, on the same machine, the Go HTTP broker passed all 18 checks of its
-test suite, including authentication, the stream, 40 concurrent publishers, restart
-and the no-tokens case, and all 7 further checks: a failed write gave 500 with no gap
-in the identifiers, and a topic name with path characters was refused. In 12 bursts of
-200 concurrent publishes, every file was complete. The Go gRPC broker passed its suite
-with six bursts of 200 concurrent publishes, every file complete, no out-of-order
-deliveries, every message received by the subscriber, and the response headers sent
-before the first message. A restart kept all 1{,}204 messages and continued the
-identifiers, a failed write gave \texttt{Internal} with no gap, and a broker without
-a tokens file refused every publish.
+\textbf{After the fixes}, on the same machine, the Go HTTP broker passed all 18
+checks of its test suite, including authentication, the stream, 40 concurrent
+publishers, restart and the no-tokens case, and all 7 further checks: a failed
+write gave 500 with no gap in the identifiers, and a topic name with path
+characters was refused. In 12 bursts of 200 concurrent publishes, every file was
+complete. The Go gRPC broker passed its suite with six bursts of 200 concurrent
+publishes, every file complete, no out-of-order deliveries, every message received
+by the subscriber, and the response headers sent before the first message. A
+restart kept all 1{,}204 messages and continued the identifiers, a failed write
+gave \texttt{Internal} with no gap, and a broker without a tokens file refused
+every publish.
 
 These stress runs are single-machine results. The post-fix Go code was also
-re-tested across the phone and the PC in Section~\ref{sec:android-run}; those
-runs confirm the same delivery, persistence and authentication invariants on
-two devices.
+re-tested across the phone and the PC (Section~\ref{sec:android-run}); that run
+confirms the same delivery, persistence and authentication invariants on two
+devices.
 
 % ======================================================================
 \subsection{Post-fix cross-device run: Android phone and Windows PC}\label{sec:android-run}
 % ======================================================================
-The fixes in Section~\ref{sec:changes} were made after the earlier two-device
-run, so they had only been exercised on one machine. On 2026-12-03 the tested
+The fixes in Section~\ref{sec:changes} were made after the two-desktop run, so
+until now they had been exercised on one machine only. On 2026-12-03 the tested
 \texttt{main} revision (\texttt{bbde83e}; later commits are documentation and
-evidence only) was exercised across an Android phone and the Windows PC, in both
-directions and for both contracts.
+evidence only) was therefore run across an Android phone and the Windows PC, in
+both directions and for both contracts. Table~\ref{tab:android-env} lists the
+machines.
 
 \begin{table}[H]
 \centering
@@ -743,24 +747,27 @@ PC & Windows 10.0.19044, x64; Go 1.27.0; .NET SDK 10.0.403; 192.168.1.26 \\
 Relay & Pinggy TCP forward over an outbound SSH connection; free 60-minute tunnels \\
 \bottomrule
 \end{tabularx}
-\caption{Environment for the post-fix Android/PC cross-device run.}
+\caption{Test environment for the post-fix Android/PC cross-device run.}
 \label{tab:android-env}
 \end{table}
 
-The phone and the PC are on the same Wi-Fi subnet and answer \texttt{ping}, but
-both hosts refuse inbound TCP: the Android app sandbox does not forward the port
-to the proot network, and the Windows firewall has no allow rule (the shell is
-not elevated). Each broker was therefore exposed through a free Pinggy SSH
-remote forward, initiated outbound by the host that runs the broker. The relay
-forwards raw TCP, so HTTP/1.1 streaming and HTTP/2 gRPC pass unchanged; the
-broker code was not modified. The relay is a test-harness workaround. A normal
-LAN deployment would open TCP 8080 and 5000 in the host firewall instead.
+\textbf{Network setup.} The phone and the PC are on the same Wi-Fi subnet and
+answer \texttt{ping}, but both hosts refuse inbound TCP: the Android app sandbox
+does not forward the port to the proot network, and the Windows firewall has no
+allow rule (the shell is not elevated). Each broker was therefore exposed through
+a free Pinggy SSH remote forward, initiated outbound by the host that runs the
+broker. The relay forwards raw TCP, so HTTP/1.1 streaming and HTTP/2 gRPC pass
+unchanged, and the broker code was not modified. The relay is a test-harness
+workaround; a normal LAN deployment would open TCP ports 8080 and 5000 in the host
+firewall instead.
 
-\textbf{Procedure.} In each of the four combinations (phone or PC broker, clients
-on the other device; HTTP or gRPC) two publishers each sent five messages to one
-topic and two subscribers on the other device read the stream. The run then
-checked the no-token, unknown-token, forbidden-topic and allowed-topic cases,
-restarted the broker, published once more, and compared the persisted file.
+\textbf{Procedure.} The run covers four combinations: the broker on the phone or
+on the PC, with the clients on the other device, for HTTP and for gRPC. In each
+combination two publishers sent five messages each to one topic, and two
+subscribers on the other device read the stream. The run then checked the
+no-token, unknown-token, forbidden-topic and allowed-topic cases, restarted the
+broker, published once more, and compared the persisted file.
+Table~\ref{tab:android-results} summarises the outcome.
 
 \begin{table}[H]
 \centering
@@ -776,28 +783,28 @@ Restart, both directions & 11 persisted; next id 12; 12 on disk & 11 persisted; 
 C\# cross-language & C\# HTTP clients with Go phone: ids 1--2; no-token 401, wrong-topic 403; C\# HTTP local: 2 messages, 401 & C\# broker with Go phone: ids 1--2, restart id 3; C\# clients with Go broker: ids 1--2 \\
 \bottomrule
 \end{tabularx}
-\caption{Post-fix cross-device results for RQ1--RQ3, plus the C\# checks.}
+\caption{Post-fix cross-device results for RQ1--RQ3, with the supplementary C\# checks. The authentication entries are, in order: no token, unknown token, forbidden topic, allowed topic.}
 \label{tab:android-results}
 \end{table}
 
-All four Go--Go combinations behaved as required. Identifiers 1--10 were unique
+All four Go--Go combinations behaved as required. Identifiers 1--10 were unique,
 and both subscribers received all ten messages in identifier order. The next
-allowed publish was id 11. After a restart the next publish was id 12 and
+allowed publish was id 11. After a restart the next publish was id 12, and
 \texttt{messages.json} held twelve messages. The HTTP broker returned 401 for a
 missing or unknown token and 403 for a token that did not cover the topic; the
 gRPC broker returned \texttt{Unauthenticated} and \texttt{PermissionDenied}
-respectively. The stored sender is the token owner, not the client-supplied
-sender, as in the earlier runs.
+respectively. As in the earlier runs, the stored sender is the token owner, not
+the client-supplied sender.
 
-A local resilience check stopped one of two subscribers and then published three
-messages. The broker logged the subscriber as gone; the surviving subscriber
-received all three messages for both contracts, so a lost subscriber does not
-stop delivery to the others. The HTTP broker then accepted another publish after
-an unauthorized request (401) and an unknown path (404), with no crash. Files:
-\path{part1-http/resilience/} and \path{part2-grpc/resilience/} in the evidence
-folder.
+\textbf{Resilience.} A local check stopped one of two subscribers and then
+published three messages. The broker logged the subscriber as gone, and the
+surviving subscriber received all three messages for both contracts, so a lost
+subscriber does not stop delivery to the others. The HTTP broker then accepted
+another publish after an unauthorized request (401) and an unknown path (404),
+with no crash. The files are \path{part1-http/resilience/} and
+\path{part2-grpc/resilience/} in the evidence folder.
 
-\textbf{C\# build and cross-language checks.} On the same day .NET SDK 10.0.403
+\textbf{C\# build and cross-language checks.} On the same day, .NET SDK 10.0.403
 built all six C\# projects with zero errors; the only diagnostics were
 \texttt{CS8632} nullable-annotation warnings, and the transcript is
 \path{csharp-build.txt}. The C\# HTTP broker, subscriber and publisher exchanged
@@ -808,16 +815,18 @@ phone's Go publisher, delivered them to the Go subscriber, and after a process
 restart continued at id 3. The PC's C\# gRPC publisher and subscriber then used
 the phone's Go broker for ids 1--2. The cross-language path is therefore
 exercised for gRPC in both directions and for HTTP with C\# clients against the
-Go broker, in addition to the Go--Go matrix above; the C\# HTTP broker itself
-was exercised locally.
+Go broker, in addition to the Go--Go matrix above; the C\# HTTP broker itself was
+exercised locally only.
 
-The transcripts are in \path{Lab4/evidence/cross-device-android-2026-12-03/}:
-the Go broker logs, publisher and subscriber outputs, authentication results,
-persisted message files and relay logs. The C\# HTTP row retains its broker and client
-logs; the C\# gRPC row retains its client outputs and the \path{csharpcheck}
-data; the C\# broker writes its request and delivery lines to the console. This run closes the gap noted in
-Section~\ref{sec:changes}: the post-fix code has now been measured across two
-devices. The 200-publish stress runs quoted there remain single-machine tests.
+\textbf{Evidence and limits.} The transcripts are in\\
+\path{Lab4/evidence/cross-device-android-2026-12-03/}: the Go broker logs,
+publisher and subscriber outputs, authentication results, persisted message files
+and relay logs. The C\# HTTP row retains its broker and client logs. The C\# gRPC
+row retains its client outputs and the \path{csharpcheck} data, because the C\#
+broker writes its request and delivery lines to the console only. This run closes
+the gap noted in Section~\ref{sec:changes}: the post-fix code has now been tested
+across two devices. The 200-publish stress runs quoted there remain
+single-machine tests.
 
 % ======================================================================
 \section{Conclusion and Future Work}
@@ -830,34 +839,35 @@ identifier 12 with all earlier messages on disk, and the token rules gave the
 required errors on both contracts. The gRPC part shows how a typed contract and a
 server-streaming call replace a hand-written REST API and an open HTTP response.
 
+The review that followed the two-desktop run found and fixed four faults, in
+concurrency, write failures, the missing tokens file and subscriber start-up
+(Section~\ref{sec:changes}). The fixed code was checked on one machine and then
+re-tested across the Android phone and the Windows PC
+(Section~\ref{sec:android-run}), where it gave the same delivery, persistence and
+authentication results on two devices. The 200-publish stress tests remain
+single-machine results.
+
 Future work would add replication or partitioning to remove the single-node
 failure point; durable subscriptions and replay for late subscribers; bounded
-queues with backpressure in the C\# brokers; TLS and token rotation; and a load study with many
-publishers, subscribers and brokers. A formal model of the delivery and
-persistence rules would allow the identifier and restart invariants to be checked
-mechanically.
+queues with backpressure in the C\# brokers; TLS and token rotation; and a load
+study with many publishers, subscribers and brokers. A formal model of the
+delivery and persistence rules would allow the identifier and restart invariants
+to be checked mechanically.
 
-The fixes made after the two-desktop run are described in Section~\ref{sec:changes}.
-They were checked on one machine and then re-tested across the Android phone and
-the Windows PC (Section~\ref{sec:android-run}); the post-fix run confirmed the
-same delivery, persistence and authentication results on two devices.
-
-% ======================================================================
 % ======================================================================
 % ======================================================================
 \section{Evidence files}
 \label{app:evidence}
-The transcripts, logs and persisted files of the two-desktop run are in
-\path{Lab4/evidence/two-desktop-2026-11-26/}. Part 1 files are under
-\texttt{part1-http/} and Part 2 files under \texttt{part2-grpc/}. The earlier
-cross-device run, with a phone as the second machine, is in
+The evidence is organised by run. The transcripts, logs and persisted files of the
+two-desktop run are in \path{Lab4/evidence/two-desktop-2026-11-26/}; Part 1 files
+are under \texttt{part1-http/} and Part 2 files under \texttt{part2-grpc/}. The
+earlier cross-device run, with a phone as the second machine, is in
 \path{Lab4/evidence/cross-device-2026-11-26/}. The post-fix Android/PC run is in
-\path{Lab4/evidence/cross-device-android-2026-12-03/}, with its own
+\path{Lab4/evidence/cross-device-android-2026-12-03/}, together with its own
 \texttt{README.md}, raw logs, persisted files and relay transcripts.
 
 \section{Source Code and Build Instructions}\label{sec:source}
-
-The complete source code is in the NP-Labs repository, in the 4 folder:
+The complete source code is in the NP-Labs repository, in the \path{Lab4} folder:
 \begin{center}
 \large
 \url{https://github.com/Prince-of-Nothing/NP-Labs}
@@ -881,13 +891,16 @@ dotnet run --project subscriber -- 192.168.1.41:5000 grades
 dotnet run --project publisher -- 192.168.1.41:5000 grades teacher tok-teacher
 \end{lstlisting}
 
-For the Android side each Go command is cross-built for the phone's CPU, for
-example \texttt{CGO\_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o
-dist/linux-arm64/lab4-http-broker ./broker}; the six binaries used in this run
-are in the phone build tree's \path{dist/linux-arm64/} (the folder is ignored by
-Git; rebuild it with the command above). The C\# projects target
-\texttt{net10.0} and are built with \texttt{dotnet build <project> -c Release};
-all six build with .NET SDK 10.0.403. The relay commands and the exact test procedure are in the
-README of the post-fix evidence folder.
+For the Android side, each Go command is cross-built for the phone's CPU:
+\begin{lstlisting}[caption={Cross-build one Go command for the Android phone.}]
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+  go build -o dist/linux-arm64/lab4-http-broker ./broker
+\end{lstlisting}
+The six binaries used in this run are in the phone build tree's
+\path{dist/linux-arm64/}; the folder is ignored by Git, so it must be rebuilt
+with the command above. The C\# projects target \texttt{net10.0} and are built
+with \texttt{dotnet build <project> -c Release}; all six build with .NET SDK
+10.0.403. The relay commands and the exact test procedure are in the
+\texttt{README.md} of the post-fix evidence folder.
 
 \end{document}
