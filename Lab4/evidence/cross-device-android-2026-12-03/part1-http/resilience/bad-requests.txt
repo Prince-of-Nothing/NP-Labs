@@ -1,0 +1,4 @@
+﻿--- bad request: invalid json ---
+invalid-json=401
+--- bad request: bad topic ---
+bad-topic=404

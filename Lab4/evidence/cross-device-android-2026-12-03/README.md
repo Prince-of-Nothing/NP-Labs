@@ -58,6 +58,8 @@ log and the persisted `messages.json` in this folder.
 | 7 | gRPC | PC (C#) | Go phone publisher + subscriber | ids 1–2 delivered | restart → id 3 | Unauthenticated / PermissionDenied |
 | 8 | gRPC | Phone (Go) | C# PC publisher + subscriber | ids 1–2 delivered | — | — |
 | 9 | HTTP | Phone (Go) | C# PC publisher + subscriber | ids 1–2 delivered | — | no token 401; wrong topic 403 |
+| 10 | HTTP | PC (local) | 2 subscribers, one killed | surviving subscriber 3/3; broker still accepts id 4 | — | 401/404 logged, no crash |
+| 11 | gRPC | PC (local) | 2 subscribers, one killed | surviving subscriber 3/3 | — | — |
 
 For rows 1–4 the auth column is, in order: no token, unknown token, valid token
 on a forbidden topic, valid token on an allowed topic.
@@ -207,6 +209,16 @@ Files: `part1-http/pc-local/`, `part2-grpc/pc-local/`. A phone-local smoke run
 used the same binaries and produced HTTP ids 1–2, 401/403 and restart id 3, and
 gRPC ids 1–2; that run is summarized in the test-session history rather than
 kept as a separate evidence folder.
+
+### 10. Subscriber drop and rejected requests
+
+A local resilience check started two subscribers on one topic, stopped one of
+them, and then published three messages. The broker logged "Subscriber gone"
+and the surviving subscriber received all three messages. The HTTP run also
+sent an unauthorized publish (401) and an unknown path (404), then published
+again successfully as id 4; the broker did not crash. The gRPC broker likewise
+delivered all three messages after the drop. Files: `part1-http/resilience/`,
+`part2-grpc/resilience/`.
 
 ## Reproduce
 

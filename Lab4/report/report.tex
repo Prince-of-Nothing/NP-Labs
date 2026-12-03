@@ -788,6 +788,14 @@ gRPC broker returned \texttt{Unauthenticated} and \texttt{PermissionDenied}
 respectively. The stored sender is the token owner, not the client-supplied
 sender, as in the earlier runs.
 
+A local resilience check stopped one of two subscribers and then published three
+messages. The broker logged the subscriber as gone; the surviving subscriber
+received all three messages for both contracts, so a lost subscriber does not
+stop delivery to the others. The HTTP broker then accepted another publish after
+an unauthorized request (401) and an unknown path (404), with no crash. Files:
+\path{part1-http/resilience/} and \path{part2-grpc/resilience/} in the evidence
+folder.
+
 \textbf{C\# build and cross-language checks.} On the same day .NET SDK 10.0.403
 built all six C\# projects with zero errors; the only diagnostics were
 \texttt{CS8632} nullable-annotation warnings, and the transcript is
