@@ -806,8 +806,9 @@ token 401, wrong topic 403). The C\# gRPC broker accepted ids 1--2 from the
 phone's Go publisher, delivered them to the Go subscriber, and after a process
 restart continued at id 3. The PC's C\# gRPC publisher and subscriber then used
 the phone's Go broker for ids 1--2. The cross-language path is therefore
-exercised in both directions for both contracts, in addition to the Go--Go
-matrix above.
+exercised for gRPC in both directions and for HTTP with C\# clients against the
+Go broker, in addition to the Go--Go matrix above; the C\# HTTP broker itself
+was exercised locally.
 
 The transcripts are in \path{Lab4/evidence/cross-device-android-2026-12-03/}:
 broker logs, publisher and subscriber outputs, authentication results,
