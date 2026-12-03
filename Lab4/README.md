@@ -149,6 +149,10 @@ fixed during this run to match the C# behaviour. See
 [Lab4/evidence/two-desktop-2026-11-26/](./evidence/two-desktop-2026-11-26/README.md).
 
 Fixes made after these runs are in `report/report.tex` (section "Changes after the
-two-device run"). They were tested on one machine and have not been re-measured
-across devices.
+two-device run"). They were re-tested across the Android phone and the Windows PC
+on 2026-12-03; see
+[Lab4/evidence/cross-device-android-2026-12-03/](./evidence/cross-device-android-2026-12-03/README.md).
+
+For a guided local test, use the [manual runner](../RUN-LAB4.md):
+`~/run-lab4.sh demo both` on the phone, or `.\run-lab4.ps1 demo both` on Windows.
 

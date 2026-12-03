@@ -33,6 +33,12 @@ See [Lab4/README.md](./Lab4/README.md). The written report is at
 - Publisher: `dotnet run -- <brokerUrl> <topic> <sender> [token]`.
 - Subscriber: `dotnet run -- <brokerUrl> <topic>`.
 
+## Manual Lab 4 testing
+Use the guided runner instead of starting six programs by hand:
+- Phone: `~/run-lab4.sh demo both` (or the menu: `~/run-lab4.sh`).
+- PC: `.\run-lab4.ps1 demo both`.
+See [RUN-LAB4.md](./RUN-LAB4.md) for the individual broker/subscriber/publisher roles and the checks each PASS line represents.
+
 ## Build
 All C# projects target .NET 10 (Lab 1 targets .NET 8). Build with `dotnet build` in each project folder.
 Rust: `cargo build` in server/client. Go: `go build ./...` in server/client.
