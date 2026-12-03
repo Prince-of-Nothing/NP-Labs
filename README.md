@@ -70,7 +70,7 @@ start the broker with `http://+:8080/`.
 - Lab 4 gRPC: unary publish, server-stream subscribe, topics, restart keeps ids, metadata auth (Unauthenticated/PermissionDenied/ok).
 - Go ports: Lab 2 (server/client), Lab 3 (chat), Lab 4 HTTP and gRPC all build; Go gRPC client works against the C# broker (cross-language compatibility; Lab 4 has no language bonus).
 - Cross-device, two real desktops (2026-11-26): Lab 2 C# server + 16 Go clients + provider, 16/16 ready; Lab 3 three peers on two computers (C# + Go) with encrypted private messages; Lab 4 HTTP and gRPC with 2 publishers + 2 subscribers on two computers. See each lab's `evidence/two-desktop-2026-11-26/`.
-- Post-fix Android/PC cross-device (2026-12-03): Lab 4 HTTP and gRPC in both directions, 2 publishers + 2 subscribers, ids 1-10, restart id 12, 401/403 and Unauthenticated/PermissionDenied; all six C# projects build and C#/Go interoperate. See `Lab4/evidence/cross-device-android-2026-12-03/`.
+- Post-fix Android/PC cross-device (2026-12-03): Lab 4 HTTP and gRPC in both directions, 2 publishers + 2 subscribers, ids 1-10, restart id 12, 401/403 and Unauthenticated/PermissionDenied; all six C# projects build and the C# clients and gRPC broker interoperate with Go. See `Lab4/evidence/cross-device-android-2026-12-03/`.
 
 ## Swiss army knife scripts (Lab 1)
 `scripts/` contains two equivalent entry points that drive the whole lab:
