@@ -99,7 +99,7 @@ stop_pid() {
 
 stop_lab_processes() {
   local pids
-  pids=$(ps -eo pid=,args= 2>/dev/null | awk -v b="$BIN/lab4-" 'index($0,b) {print $1}')
+  pids=$(ps -eo pid=,args= 2>/dev/null | awk -v b="$BIN/lab4-" 'index($0,b) && $2 !~ /awk|grep/ {print $1}')
   if [ -n "$pids" ]; then
     # shellcheck disable=SC2086
     kill $pids 2>/dev/null || true
@@ -427,7 +427,7 @@ cmd_stop() {
 
 cmd_status() {
   say "Lab 4 processes:"
-  ps -eo pid=,args= 2>/dev/null | awk -v b="$BIN/lab4-" 'index($0,b) {print "  " $0}' || true
+  ps -eo pid=,args= 2>/dev/null | awk -v b="$BIN/lab4-" 'index($0,b) && $2 !~ /awk|grep/ {print "  " $0}' || true
   say ""
   say "Listeners (if ss is available):"
   (ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null || true) | grep -E ":($HTTP_PORT|$GRPC_PORT)\b" || say "  none on $HTTP_PORT/$GRPC_PORT"
