@@ -26,6 +26,8 @@ Choose `3` for both demos, or run them directly:
 ~/run-lab4.sh demo both
 ```
 
+The demo uses ports `18080` (HTTP) and `15000` (gRPC), so it can run while the live demo uses `8080`/`5000`.
+
 Expected output includes:
 
 ```text

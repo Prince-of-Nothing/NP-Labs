@@ -22,8 +22,7 @@ The script is in the home directory and in the repository root:
 ~/run-lab4.sh demo both    # both
 ```
 
-The guided demo uses `127.0.0.1:8080` for HTTP and `127.0.0.1:5000` for gRPC.
-It writes logs under `~/lab4-manual/` and stops the processes when it finishes.
+The guided demo uses `127.0.0.1:18080` for HTTP and `127.0.0.1:15000` for gRPC, so it can run while a live broker uses 8080/5000. It writes logs under `~/lab4-manual/` and stops the processes when it finishes.
 
 Individual roles (open three terminals):
 

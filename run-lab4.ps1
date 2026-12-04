@@ -27,6 +27,8 @@ $Bin = if ($env:LAB4_BIN) { $env:LAB4_BIN } else { Join-Path $Repo "dist\win-tes
 $Work = if ($env:LAB4_WORK) { $env:LAB4_WORK } else { Join-Path $HOME "lab4-manual" }
 $HttpPort = if ($env:LAB4_HTTP_PORT) { [int]$env:LAB4_HTTP_PORT } else { 8080 }
 $GrpcPort = if ($env:LAB4_GRPC_PORT) { [int]$env:LAB4_GRPC_PORT } else { 5000 }
+$DemoHttpPort = if ($env:LAB4_DEMO_HTTP_PORT) { [int]$env:LAB4_DEMO_HTTP_PORT } else { 18080 }
+$DemoGrpcPort = if ($env:LAB4_DEMO_GRPC_PORT) { [int]$env:LAB4_DEMO_GRPC_PORT } else { 15000 }
 $script:Fails = 0
 
 function Info($m) { Write-Host $m -ForegroundColor Cyan }
@@ -134,29 +136,29 @@ function Demo-Http {
     $dir = Join-Path $Work ("http-demo-" + (Get-Date -Format "HHmmss"))
     New-Item -ItemType Directory -Force $dir | Out-Null
     Write-Tokens $dir
-    Info "=== HTTP demo ==="
+    Info "=== HTTP demo on port $DemoHttpPort ==="
     Info "work dir: $dir"
     $binPath = Join-Path $Bin "lab4-http-broker.exe"
     $pubPath = Join-Path $Bin "lab4-http-publisher.exe"
     $subPath = Join-Path $Bin "lab4-http-subscriber.exe"
 
-    $broker = Start-Logged $binPath @("-addr", "127.0.0.1:$HttpPort", "-data", (Join-Path $dir "data"), "-tokens", (Join-Path $dir "tokens.txt")) (Join-Path $dir "broker.out.log") (Join-Path $dir "broker.err.log")
-    Wait-Http $HttpPort
-    $sub = Start-Logged $subPath @("http://127.0.0.1:$HttpPort", "grades") (Join-Path $dir "sub1.out.log") (Join-Path $dir "sub1.err.log")
+    $broker = Start-Logged $binPath @("-addr", "127.0.0.1:$DemoHttpPort", "-data", (Join-Path $dir "data"), "-tokens", (Join-Path $dir "tokens.txt")) (Join-Path $dir "broker.out.log") (Join-Path $dir "broker.err.log")
+    Wait-Http $DemoHttpPort
+    $sub = Start-Logged $subPath @("http://127.0.0.1:$DemoHttpPort", "grades") (Join-Path $dir "sub1.out.log") (Join-Path $dir "sub1.err.log")
     Start-Sleep -Seconds 1
 
     @("hello from the HTTP publisher 1", "hello from the HTTP publisher 2", "hello from the HTTP publisher 3") |
         Set-Content -Path (Join-Path $dir "pub1.in.txt") -Encoding ascii
-    Run-Logged -exe $pubPath -argList @("http://127.0.0.1:$HttpPort", "grades", "Phone", "tok-phone") -inFile (Join-Path $dir "pub1.in.txt") -outLog (Join-Path $dir "pub1.out.log") -errLog (Join-Path $dir "pub1.err.log")
+    Run-Logged -exe $pubPath -argList @("http://127.0.0.1:$DemoHttpPort", "grades", "Phone", "tok-phone") -inFile (Join-Path $dir "pub1.in.txt") -outLog (Join-Path $dir "pub1.out.log") -errLog (Join-Path $dir "pub1.err.log")
     Start-Sleep -Seconds 1
 
     $subLines = @(Get-Content (Join-Path $dir "sub1.out.log") | Where-Object { $_ -match "^\[" }).Count
     Assert-Equal $subLines 3 "HTTP Task 1: subscriber received 3 messages"
 
-    $no = Http-Post $HttpPort "grades" "" '{"sender":"x","body":"no token"}'
-    $bad = Http-Post $HttpPort "grades" "tok-bogus" '{"sender":"x","body":"bad token"}'
-    $wrong = Http-Post $HttpPort "news" "tok-phone" '{"sender":"x","body":"wrong topic"}'
-    $valid = Http-Post $HttpPort "grades" "tok-phone" '{"sender":"x","body":"valid"}'
+    $no = Http-Post $DemoHttpPort "grades" "" '{"sender":"x","body":"no token"}'
+    $bad = Http-Post $DemoHttpPort "grades" "tok-bogus" '{"sender":"x","body":"bad token"}'
+    $wrong = Http-Post $DemoHttpPort "news" "tok-phone" '{"sender":"x","body":"wrong topic"}'
+    $valid = Http-Post $DemoHttpPort "grades" "tok-phone" '{"sender":"x","body":"valid"}'
     Assert-Equal $no 401 "HTTP Task 3: no token"
     Assert-Equal $bad 401 "HTTP Task 3: unknown token"
     Assert-Equal $wrong 403 "HTTP Task 3: wrong topic"
@@ -168,12 +170,12 @@ function Demo-Http {
     Assert-Equal $before 4 "HTTP Task 2: 4 messages persisted before restart"
 
     Stop-Proc $broker
-    $broker = Start-Logged $binPath @("-addr", "127.0.0.1:$HttpPort", "-data", (Join-Path $dir "data"), "-tokens", (Join-Path $dir "tokens.txt")) (Join-Path $dir "broker-restart.out.log") (Join-Path $dir "broker-restart.err.log")
-    Wait-Http $HttpPort
-    $sub2 = Start-Logged $subPath @("http://127.0.0.1:$HttpPort", "grades") (Join-Path $dir "sub2.out.log") (Join-Path $dir "sub2.err.log")
+    $broker = Start-Logged $binPath @("-addr", "127.0.0.1:$DemoHttpPort", "-data", (Join-Path $dir "data"), "-tokens", (Join-Path $dir "tokens.txt")) (Join-Path $dir "broker-restart.out.log") (Join-Path $dir "broker-restart.err.log")
+    Wait-Http $DemoHttpPort
+    $sub2 = Start-Logged $subPath @("http://127.0.0.1:$DemoHttpPort", "grades") (Join-Path $dir "sub2.out.log") (Join-Path $dir "sub2.err.log")
     Start-Sleep -Seconds 1
     "after restart" | Set-Content -Path (Join-Path $dir "pub2.in.txt") -Encoding ascii
-    Run-Logged -exe $pubPath -argList @("http://127.0.0.1:$HttpPort", "grades", "Phone", "tok-phone") -inFile (Join-Path $dir "pub2.in.txt") -outLog (Join-Path $dir "pub2.out.log") -errLog (Join-Path $dir "pub2.err.log")
+    Run-Logged -exe $pubPath -argList @("http://127.0.0.1:$DemoHttpPort", "grades", "Phone", "tok-phone") -inFile (Join-Path $dir "pub2.in.txt") -outLog (Join-Path $dir "pub2.out.log") -errLog (Join-Path $dir "pub2.err.log")
     Start-Sleep -Seconds 1
     $after = Json-Count $data
     $last = Json-LastId $data
@@ -205,29 +207,29 @@ function Demo-Grpc {
     $dir = Join-Path $Work ("grpc-demo-" + (Get-Date -Format "HHmmss"))
     New-Item -ItemType Directory -Force $dir | Out-Null
     Write-Tokens $dir
-    Info "=== gRPC demo ==="
+    Info "=== gRPC demo on port $DemoGrpcPort ==="
     Info "work dir: $dir"
     $binPath = Join-Path $Bin "lab4-grpc-broker.exe"
     $subPath = Join-Path $Bin "lab4-grpc-subscriber.exe"
 
-    $broker = Start-Logged $binPath @("-addr", "127.0.0.1:$GrpcPort", "-data", (Join-Path $dir "data"), "-tokens", (Join-Path $dir "tokens.txt")) (Join-Path $dir "broker.out.log") (Join-Path $dir "broker.err.log")
+    $broker = Start-Logged $binPath @("-addr", "127.0.0.1:$DemoGrpcPort", "-data", (Join-Path $dir "data"), "-tokens", (Join-Path $dir "tokens.txt")) (Join-Path $dir "broker.out.log") (Join-Path $dir "broker.err.log")
     Start-Sleep -Seconds 1
-    $sub = Start-Logged $subPath @("127.0.0.1:$GrpcPort", "grades") (Join-Path $dir "sub1.out.log") (Join-Path $dir "sub1.err.log")
+    $sub = Start-Logged $subPath @("127.0.0.1:$DemoGrpcPort", "grades") (Join-Path $dir "sub1.out.log") (Join-Path $dir "sub1.err.log")
     Start-Sleep -Seconds 1
 
     $in1 = Join-Path $dir "pub1.in.txt"
     @("hello from the gRPC publisher 1", "hello from the gRPC publisher 2", "hello from the gRPC publisher 3") |
         Set-Content -Path $in1 -Encoding ascii
-    Run-Logged -exe (Join-Path $Bin "lab4-grpc-publisher.exe") -argList @("127.0.0.1:$GrpcPort", "grades", "Phone", "tok-phone") -inFile $in1 -outLog (Join-Path $dir "pub1.out.log") -errLog (Join-Path $dir "pub1.err.log")
+    Run-Logged -exe (Join-Path $Bin "lab4-grpc-publisher.exe") -argList @("127.0.0.1:$DemoGrpcPort", "grades", "Phone", "tok-phone") -inFile $in1 -outLog (Join-Path $dir "pub1.out.log") -errLog (Join-Path $dir "pub1.err.log")
     Start-Sleep -Seconds 1
 
     $subLines = @(Get-Content (Join-Path $dir "sub1.out.log") | Where-Object { $_ -match "^\[" }).Count
     Assert-Equal $subLines 3 "gRPC Task 1: subscriber received 3 messages"
 
-    $no = Grpc-Publish $GrpcPort "grades" "Phone" "" "x" $dir "auth-no"
-    $bad = Grpc-Publish $GrpcPort "grades" "Phone" "tok-bogus" "x" $dir "auth-bad"
-    $wrong = Grpc-Publish $GrpcPort "news" "Phone" "tok-phone" "x" $dir "auth-wrong"
-    $valid = Grpc-Publish $GrpcPort "grades" "Phone" "tok-phone" "valid" $dir "auth-valid"
+    $no = Grpc-Publish $DemoGrpcPort "grades" "Phone" "" "x" $dir "auth-no"
+    $bad = Grpc-Publish $DemoGrpcPort "grades" "Phone" "tok-bogus" "x" $dir "auth-bad"
+    $wrong = Grpc-Publish $DemoGrpcPort "news" "Phone" "tok-phone" "x" $dir "auth-wrong"
+    $valid = Grpc-Publish $DemoGrpcPort "grades" "Phone" "tok-phone" "valid" $dir "auth-valid"
     Assert-Contains $no "Unauthenticated" "gRPC Task 3: no token"
     Assert-Contains $bad "Unauthenticated" "gRPC Task 3: unknown token"
     Assert-Contains $wrong "PermissionDenied" "gRPC Task 3: wrong topic"
@@ -239,13 +241,13 @@ function Demo-Grpc {
     Assert-Equal $before 4 "gRPC Task 2: 4 messages persisted before restart"
 
     Stop-Proc $broker
-    $broker = Start-Logged $binPath @("-addr", "127.0.0.1:$GrpcPort", "-data", (Join-Path $dir "data"), "-tokens", (Join-Path $dir "tokens.txt")) (Join-Path $dir "broker-restart.out.log") (Join-Path $dir "broker-restart.err.log")
+    $broker = Start-Logged $binPath @("-addr", "127.0.0.1:$DemoGrpcPort", "-data", (Join-Path $dir "data"), "-tokens", (Join-Path $dir "tokens.txt")) (Join-Path $dir "broker-restart.out.log") (Join-Path $dir "broker-restart.err.log")
     Start-Sleep -Seconds 1
-    $sub2 = Start-Logged $subPath @("127.0.0.1:$GrpcPort", "grades") (Join-Path $dir "sub2.out.log") (Join-Path $dir "sub2.err.log")
+    $sub2 = Start-Logged $subPath @("127.0.0.1:$DemoGrpcPort", "grades") (Join-Path $dir "sub2.out.log") (Join-Path $dir "sub2.err.log")
     Start-Sleep -Seconds 1
     $in2 = Join-Path $dir "pub2.in.txt"
     Set-Content -Path $in2 -Value "after restart" -Encoding ascii
-    Run-Logged -exe (Join-Path $Bin "lab4-grpc-publisher.exe") -argList @("127.0.0.1:$GrpcPort", "grades", "Phone", "tok-phone") -inFile $in2 -outLog (Join-Path $dir "pub2.out.log") -errLog (Join-Path $dir "pub2.err.log")
+    Run-Logged -exe (Join-Path $Bin "lab4-grpc-publisher.exe") -argList @("127.0.0.1:$DemoGrpcPort", "grades", "Phone", "tok-phone") -inFile $in2 -outLog (Join-Path $dir "pub2.out.log") -errLog (Join-Path $dir "pub2.err.log")
     Start-Sleep -Seconds 1
     $after = Json-Count $data
     $last = Json-LastId $data
@@ -266,8 +268,8 @@ function Command-Check {
     Write-Host "repo:       $Repo"
     Write-Host "binaries:   $Bin"
     Write-Host "work dir:   $Work"
-    Write-Host "HTTP port:  $HttpPort"
-    Write-Host "gRPC port:  $GrpcPort"
+    Write-Host "HTTP port:  $HttpPort (demo: $DemoHttpPort)"
+    Write-Host "gRPC port:  $GrpcPort (demo: $DemoGrpcPort)"
     Write-Host "go:         $(go version 2>$null)"
     Write-Host "dotnet:     $(dotnet --version 2>$null)"
     Write-Host "curl:       $(curl.exe --version 2>$null | Select-Object -First 1)"

@@ -27,6 +27,8 @@ BIN="${LAB4_BIN:-$REPO/dist/linux-arm64}"
 WORK="${LAB4_WORK:-$HOME/lab4-manual}"
 HTTP_PORT="${LAB4_HTTP_PORT:-8080}"
 GRPC_PORT="${LAB4_GRPC_PORT:-5000}"
+DEMO_HTTP_PORT="${LAB4_DEMO_HTTP_PORT:-18080}"
+DEMO_GRPC_PORT="${LAB4_DEMO_GRPC_PORT:-15000}"
 
 if [ -t 1 ]; then
   C_RESET=$'\033[0m'; C_OK=$'\033[32m'; C_BAD=$'\033[31m'; C_INFO=$'\033[36m'; C_DIM=$'\033[2m'
@@ -193,10 +195,10 @@ start_grpc_subscriber() {
 
 demo_http() {
   local dir="$WORK/http-demo-$(date +%H%M%S)"
-  local port="$HTTP_PORT"
+  local port="$DEMO_HTTP_PORT"
   mkdir -p "$dir"
   write_tokens "$dir"
-  info "=== HTTP demo ==="
+  info "=== HTTP demo on port $port ==="
   info "work dir: $dir"
 
   start_http_broker "$dir" "$port" "$dir/broker.log"
@@ -260,10 +262,10 @@ demo_http() {
 
 demo_grpc() {
   local dir="$WORK/grpc-demo-$(date +%H%M%S)"
-  local port="$GRPC_PORT"
+  local port="$DEMO_GRPC_PORT"
   mkdir -p "$dir"
   write_tokens "$dir"
-  info "=== gRPC demo ==="
+  info "=== gRPC demo on port $port ==="
   info "work dir: $dir"
 
   start_grpc_broker "$dir" "$port" "$dir/broker.log"
