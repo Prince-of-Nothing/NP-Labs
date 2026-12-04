@@ -22,7 +22,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Repo = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Self = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+$Repo = if ($Self -match '(?i)(powershell|pwsh)\.exe$') { $PSScriptRoot } else { Split-Path -Parent $Self }
 $Bin = if ($env:LAB4_BIN) { $env:LAB4_BIN } else { Join-Path $Repo "dist\win-test" }
 $Work = if ($env:LAB4_WORK) { $env:LAB4_WORK } else { Join-Path $HOME "lab4-manual" }
 $HttpPort = if ($env:LAB4_HTTP_PORT) { [int]$env:LAB4_HTTP_PORT } else { 8080 }
@@ -287,19 +288,20 @@ function Command-Build {
 }
 
 function Command-Broker {
-    $proto = if ($P1) { $P1 } else { "http" }
+    $proto = if ($P1 -eq "grpc") { "grpc" } else { "http" }
     $port = if ($proto -eq "grpc") { $GrpcPort } else { $HttpPort }
     $addr = if ($P2) { $P2 } else { "0.0.0.0:$port" }
     $dir = Join-Path $Work "$proto-broker"
+    $data = Join-Path $dir "data"
+    $tokens = Join-Path $dir "tokens.txt"
     Ensure-Bins; Write-Tokens $dir
     Info "Broker: $proto on $addr"
-    Info "Data:   $(Join-Path $dir 'data')"
-    Info "Tokens: $(Join-Path $dir 'tokens.txt')"
-    if ($proto -eq "grpc") {
-        & (Join-Path $Bin "lab4-grpc-broker.exe") -addr $addr -data (Join-Path $dir "data") -tokens (Join-Path $dir "tokens.txt")
-    } else {
-        & (Join-Path $Bin "lab4-http-broker.exe") -addr $addr -data (Join-Path $dir "data") -tokens (Join-Path $dir "tokens.txt")
-    }
+    Info "Data:   $data"
+    Info "Tokens: $tokens"
+    # A console child keeps the broker's stderr out of PowerShell's error stream under ps2exe.
+    Start-Process -FilePath (Join-Path $Bin "lab4-$proto-broker.exe") -NoNewWindow -Wait -ArgumentList @(
+        "-addr", "`"$addr`"", "-data", "`"$data`"", "-tokens", "`"$tokens`""
+    )
 }
 
 function Command-Subscribe {
@@ -424,6 +426,9 @@ switch ($Command.ToLower()) {
     "stop" { Command-Stop }
     "status" { Command-Status }
     "menu" { Menu }
-    "help" { Get-Content $MyInvocation.MyCommand.Path | Select-Object -First 35 }
+    "help" {
+        if ($Self -match '(?i)(powershell|pwsh)\.exe$') { Get-Content $MyInvocation.MyCommand.Path | Select-Object -First 35 }
+        else { Info "usage: .\run-lab4.exe [demo http|grpc|both | broker|subscribe|publish|check|build|stop|status]" }
+    }
     default { Die "unknown command: $Command (try: .\run-lab4.ps1 help)" }
 }

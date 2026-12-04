@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -59,6 +61,14 @@ func (s *subscriber) take() []Message {
 	return batch
 }
 
+// journalName is the append-only file of one topic. Every accepted message is
+// appended to it and flushed to disk before the publish is answered.
+const journalName = "messages.journal"
+
+// compactEvery is how many messages the journal collects before the snapshot
+// (messages.json) is rewritten and the journal is emptied.
+const compactEvery = 100
+
 // Topic holds the messages of one topic. mu protects its fields. pubMu makes one
 // publish at a time: take the id, store the message, write the file and queue the
 // delivery all happen under it, so the ids, the file and the delivery order agree.
@@ -68,6 +78,7 @@ type Topic struct {
 	Messages    []Message
 	Subscribers map[*subscriber]struct{}
 	loadErr     error // set when messages.json could not be read; publishes are refused
+	journaled   int   // messages in the journal not yet folded into messages.json
 	mu          sync.Mutex
 	pubMu       sync.Mutex
 }
@@ -81,6 +92,9 @@ type Broker struct {
 	// Published messages waiting for delivery, in publish order. A publish waits
 	// here only when the deliveries are far behind (backpressure).
 	deliver chan Message
+
+	// tokens remembers the last state of the tokens file written to the log.
+	tokens tokenCache
 }
 
 // validTopic: letters, digits, '-' and '_', 1 to 64 characters. A topic name is
@@ -129,6 +143,7 @@ func (b *Broker) load() {
 				}
 			}
 		}
+		b.replayJournal(t)
 		b.topics[name] = t
 	}
 }
@@ -145,11 +160,11 @@ func (b *Broker) topic(name string) *Topic {
 	return t
 }
 
-// persist writes the topic's messages to messages.json through a temporary file,
-// so a crash in the middle of a write leaves the old file in place. The caller
+// writeSnapshot writes the topic's messages to messages.json through a temporary
+// file, so a crash in the middle of a write leaves the old file in place. The caller
 // holds t.mu, so the file always holds the latest state and two writes for one
 // topic never overlap.
-func (b *Broker) persist(t *Topic) error {
+func (b *Broker) writeSnapshot(t *Topic) error {
 	data, err := json.Marshal(t.Messages)
 	if err != nil {
 		return err
@@ -174,6 +189,102 @@ func (b *Broker) persist(t *Topic) error {
 	return os.Rename(tmp, path) // replaces the old file on Linux and on Windows
 }
 
+// appendJournal adds one message to the end of the topic's journal and flushes it
+// to disk before returning. The caller holds t.pubMu and t.mu. If the write fails,
+// the journal is cut back to its old length, so a refused message never comes back.
+func (b *Broker) appendJournal(t *Topic, m Message) error {
+	line, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+	f, err := os.OpenFile(filepath.Join(b.dataDir, t.Name, journalName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	start, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(line); err != nil {
+		f.Truncate(start)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Truncate(start)
+		return err
+	}
+	return nil
+}
+
+// compact folds the journal into the snapshot. The whole topic is written to
+// messages.json through a temporary file, and only then is the journal emptied.
+// A crash between the two steps is harmless: replayJournal skips the journal lines
+// that the snapshot already holds.
+func (b *Broker) compact(t *Topic) error {
+	if err := b.writeSnapshot(t); err != nil {
+		return err
+	}
+	err := os.Truncate(filepath.Join(b.dataDir, t.Name, journalName), 0)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	t.journaled = 0
+	return nil
+}
+
+// replayJournal adds the journal's messages that the snapshot does not hold yet.
+// A last line cut short by a crash is dropped, and the file is cut back to the last
+// complete line, so the next append starts on a line of its own. Any other damage
+// sets loadErr, which refuses publishes to the topic, and the file is left as it is.
+func (b *Broker) replayJournal(t *Topic) {
+	if t.loadErr != nil {
+		return // the snapshot is unreadable; leave the journal alone
+	}
+	path := filepath.Join(b.dataDir, t.Name, journalName)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return // no journal yet
+	}
+	good := 0 // bytes up to and including the last complete line
+	added := 0
+	for len(data) > 0 {
+		i := bytes.IndexByte(data, '\n')
+		if i < 0 {
+			log.Printf("WARN topic=%s: dropping an unfinished journal line; the broker stopped during a write", t.Name)
+			if err := os.Truncate(path, int64(good)); err != nil {
+				t.loadErr = err
+				log.Printf("ERROR topic=%s: cannot cut the journal back: %v", t.Name, err)
+			}
+			break
+		}
+		var m Message
+		if err := json.Unmarshal(data[:i], &m); err != nil {
+			t.loadErr = fmt.Errorf("journal line %d is damaged: %v", t.journaled+1, err)
+			log.Printf("ERROR topic=%s: %v; publishes to this topic are refused until the files are repaired", t.Name, t.loadErr)
+			return
+		}
+		data = data[i+1:]
+		good += i + 1
+		t.journaled++
+		if m.ID < t.NextID {
+			continue // the snapshot already holds this message
+		}
+		if m.ID != t.NextID {
+			t.loadErr = fmt.Errorf("journal has id %d where %d was expected", m.ID, t.NextID)
+			log.Printf("ERROR topic=%s: %v; publishes to this topic are refused until the files are repaired", t.Name, t.loadErr)
+			return
+		}
+		t.Messages = append(t.Messages, m)
+		t.NextID = m.ID + 1
+		added++
+	}
+	if added > 0 {
+		log.Printf("topic=%s: %d messages restored from the journal", t.Name, added)
+	}
+}
+
 // deliveryLoop takes the published messages, in publish order, and queues each one
 // for every subscriber of its topic. Queuing never blocks, so the order is kept and
 // no subscriber can hold up the others. Each stream handler writes its own queue.
@@ -195,34 +306,6 @@ func (b *Broker) deliveryLoop() {
 			s.push(msg)
 		}
 	}
-}
-
-type TokenInfo struct {
-	Publisher string
-	Topics    map[string]bool
-}
-
-func (b *Broker) token(tok string) *TokenInfo {
-	data, err := os.ReadFile(b.tokensFile)
-	if err != nil {
-		return nil
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		// tolerate a UTF-8 BOM written by Windows editors (Notepad, PowerShell)
-		line = strings.TrimPrefix(line, "\uFEFF")
-		parts := strings.Fields(line)
-		if len(parts) < 3 {
-			continue
-		}
-		if parts[0] == tok {
-			ti := &TokenInfo{Publisher: parts[1], Topics: map[string]bool{}}
-			for _, t := range strings.Split(parts[2], ",") {
-				ti.Topics[t] = true
-			}
-			return ti
-		}
-	}
-	return nil
 }
 
 func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -279,11 +362,17 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 		log.Printf("Publish unauthorized (no token) %s topic=%s", r.RemoteAddr, topicName)
 		return
 	}
-	ti := b.token(strings.TrimSpace(auth[7:]))
+	ti, readable := b.lookupToken(strings.TrimSpace(auth[7:]))
+	if !readable {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		w.WriteHeader(401)
+		log.Printf("Publish unauthorized (tokens file unreadable) %s topic=%s", r.RemoteAddr, topicName)
+		return
+	}
 	if ti == nil {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		w.WriteHeader(401)
-		log.Printf("Publish unauthorized (unknown token, or no tokens file) %s topic=%s", r.RemoteAddr, topicName)
+		log.Printf("Publish unauthorized (unknown token) %s topic=%s", r.RemoteAddr, topicName)
 		return
 	}
 	if !ti.Topics[topicName] {
@@ -326,7 +415,7 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 	t.mu.Lock()
 	msg := Message{ID: t.NextID, Topic: topicName, Sender: ti.Publisher, Body: in.Body, Time: time.Now().UTC()}
 	t.Messages = append(t.Messages, msg)
-	if err := b.persist(t); err != nil {
+	if err := b.appendJournal(t, msg); err != nil {
 		// not saved, so not accepted: take the message back out
 		t.Messages = t.Messages[:len(t.Messages)-1]
 		t.mu.Unlock()
@@ -336,6 +425,13 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 		return
 	}
 	t.NextID++
+	t.journaled++
+	if t.journaled >= compactEvery {
+		if err := b.compact(t); err != nil {
+			// not fatal: every message is already in the journal
+			log.Printf("WARN topic=%s: snapshot not updated, journal kept: %v", topicName, err)
+		}
+	}
 	t.mu.Unlock()
 	b.deliver <- msg // waits here only when the delivery loop is far behind
 	t.pubMu.Unlock()
@@ -405,6 +501,8 @@ func main() {
 	tokens := flag.String("tokens", "tokens.txt", "tokens file")
 	flag.Parse()
 	b := NewBroker(*dataDir, *tokens)
+	abs, _ := filepath.Abs(*tokens)
+	log.Printf("Tokens file: %s (read on every publish)", abs)
 	log.Printf("Broker listening on %s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, b))
 }

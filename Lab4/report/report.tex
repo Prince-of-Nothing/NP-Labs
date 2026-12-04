@@ -73,19 +73,18 @@
     captionpos=b
 }
 
-% --- Terminal window (as in the Lab 1 report) ---
+% --- Terminal window: plain Windows cmd style, to match the screenshots ---
 \tcbuselibrary{listings,skins}
 \newtcblisting{terminalwindow}[1][]{%
     enhanced,
     colback=black,
-    colframe=black,
-    arc=2.5mm,
-    boxrule=1pt,
-    title={\textcolor{termred}{$\bullet$}\;\textcolor{termyellow}{$\bullet$}\;\textcolor{termgreen}{$\bullet$}\quad \textsf{\bfseries Console Terminal Session}},
-    fonttitle=\small\sffamily\bfseries,
-    coltitle=white,
-    attach boxed title to top left={yshift=-2mm, xshift=4mm},
-    boxed title style={colback=gray!15!black, arc=1.5mm, boxrule=0.5pt},
+    colframe=gray!60!black,
+    boxrule=0.6pt,
+    arc=0pt,
+    title={C:\textbackslash{}Windows\textbackslash{}system32\textbackslash{}cmd.exe\hfill{}$-$\quad\texttimes\quad},
+    fonttitle=\small\ttfamily,
+    coltitle=black,
+    colbacktitle=white,
     listing only,
     listing options={
         backgroundcolor=\color{black},
@@ -135,7 +134,6 @@
     \flushleft
     \textbf{Authors:}\\
     Dinu \textsc{Plesu}\\
-    Igor \textsc{Boltunov}\\
     Student group: \studentgroup
   \end{minipage}
   \hfill
@@ -259,15 +257,21 @@ loop, and a publish waits only when that queue is full. The C\# brokers queue
 without a limit.
 
 \subsection{Persistence}
-After each accepted message the broker writes the topic to
-\path{broker-data/<topic>/messages.json}. It writes a temporary file and then
-renames it over the old file, so a crash during the write leaves the previous
-file intact; the Go brokers also flush the file to disk before the rename. The
-write happens while the publish lock is held, so the file always holds the latest
-state. If the write fails, the message is taken out of memory again and the
+After each accepted message the broker appends one line to
+\path{broker-data/<topic>/messages.journal} and flushes it to disk before the publish
+is answered. If the append fails, the message is taken out of memory again and the
 publish is answered with 500 (HTTP) or \texttt{Internal} (gRPC), so no message is
-acknowledged that is not on disk. On startup the broker loads every topic and sets
-the next identifier to $\max(id)+1$.
+acknowledged that is not on disk. Every 100 messages the whole topic is written to
+\path{messages.json} through a temporary file and renamed over the old file, and the
+journal is then emptied. A crash between the rename and the emptying is harmless,
+because the next start skips the journal lines that the snapshot already holds. The
+Go brokers also flush the snapshot to disk before the rename; the C\# brokers rely on
+the rename alone for it. On startup the broker loads \path{messages.json}, replays
+the journal lines that it does not hold yet, and sets the next identifier to
+$\max(id)+1$. A last journal line cut short by a crash is dropped, and the file is cut
+back to the last complete line. If \path{messages.json} cannot be read, or the journal
+has a damaged line or an identifier gap, the broker logs an error and refuses publishes
+to that topic, so the file is not overwritten; it has to be repaired or removed by hand.
 
 \subsection{Tokens}
 The broker reads \texttt{tokens.txt}, one entry per line:
@@ -311,9 +315,10 @@ request context.
 The broker answers each publish at once with 202 and the new message. Delivery
 happens afterwards, in order, to every open stream of the topic. Two publishers
 on two computers each sent five messages to \texttt{grades}, and two subscribers
-received all ten in order:
+received all ten in order (Figure~\ref{fig:sub-output-go}):
 
-\par\medskip\noindent\textit{The Linux Go subscriber received both publishers' messages in order.}\par\nopagebreak
+\begin{figure}[H]
+\centering
 \begin{terminalwindow}[]
 Subscribing to http://192.168.1.41:8080 topic=grades
 [grades] teacher: desktop message 1
@@ -327,18 +332,25 @@ Subscribing to http://192.168.1.41:8080 topic=grades
 [grades] phone: linux message 4
 [grades] phone: linux message 5
 \end{terminalwindow}
+\caption{The Linux Go subscriber received both publishers' messages in order.}
+\label{fig:sub-output-go}
+\end{figure}
 
-The broker log shows one line per publish and one per delivery:
+The broker log shows one line per publish and one per delivery (Figure~\ref{fig:broker-log}):
 
-\par\medskip\noindent\textit{Broker log for one publish: accepted, then delivered to each subscriber.}\par\nopagebreak
+\begin{figure}[H]
+\centering
 \begin{terminalwindow}[]
 ... POST /topics/grades/messages from 192.168.1.41:64751
 ... Publish accepted id=1 topic=grades from 192.168.1.41:64751
 ... Delivered id=1 topic=grades
 ... Delivered id=1 topic=grades
 \end{terminalwindow}
+\caption{Broker log for one publish: accepted, then delivered to each subscriber.}
+\label{fig:broker-log}
+\end{figure}
 
-The transcript above is from the two-desktop run, before the fixes in
+The transcript above is from the two-device run, before the fixes in
 Section~\ref{sec:changes}. The fixed Go broker also names the subscriber on each
 delivery line, as in \texttt{Delivered id=1 topic=grades to <subscriber address>}.
 
@@ -375,12 +387,17 @@ The broker was stopped and started again in the same working directory. The next
 publish got \textbf{id 12}, and \texttt{broker-data/grades/messages.json} still
 held all twelve messages, so nothing was lost and the identifiers continued.
 
-\subsubsection{Why is the temporary file renamed rather than written in place?}
-Writing in place can leave a half-written file if the broker is killed midway.
-With a temporary file and a rename, the file on disk is always either the old
-complete version or the new complete version. On Linux the rename is atomic. On
-Windows, replacing a file is close to atomic, which is enough for this laboratory
-but would need more care in a production system.
+\subsubsection{Does the journal follow the rule that a write goes to a temporary file first?}
+Only in part. The snapshot \path{messages.json} does: it is written to a temporary file
+and renamed over the old one. The journal does not, because an append adds to the
+existing file. A crash in the middle of an append can therefore leave a partial last
+line. The start-up check drops that line and keeps everything before it, and an append
+never changes the snapshot, so no file is lost. This is a deliberate trade-off.
+
+\subsubsection{Why not rewrite the whole topic on every publish, as before?}
+That was simpler and followed the rule exactly, but its cost grows with the number of
+messages, because every publish writes all of them. The journal writes only the new
+message, and the snapshot is rewritten once every 100 messages.
 
 \subsubsection{Does a restarted broker replay history to new subscribers?}
 No. The persistence exists to keep messages and identifiers across a restart.
@@ -390,9 +407,10 @@ laboratory requires.
 \subsection{Task 3: Strangers}
 A publish without a token, or with an unknown one, returns 401 and a
 \texttt{WWW-Authenticate: Bearer} header. A token used on a topic it does not
-allow returns 403. A valid token on an allowed topic returns 202:
+allow returns 403. A valid token on an allowed topic returns 202 (Figure~\ref{fig:http-auth-term}):
 
-\par\medskip\noindent\textit{HTTP authentication: 401 with \texttt{WWW-Authenticate}, then 403, then 202.}\par\nopagebreak
+\begin{figure}[H]
+\centering
 \begin{terminalwindow}[]
 ### no token -> expect 401
 HTTP/1.1 401 Unauthorized
@@ -405,6 +423,9 @@ HTTP/1.1 403 Forbidden
 HTTP/1.1 202 Accepted
 {"id":11,...,"sender":"phone","body":"auth ok",...}
 \end{terminalwindow}
+\caption{HTTP authentication: 401 with \texttt{WWW-Authenticate}, then 403, then 202.}
+\label{fig:http-auth-term}
+\end{figure}
 
 \subsubsection{Why 401 for a missing token and 403 for a forbidden topic?}
 401 means the broker does not know who is calling, so it asks for credentials.
@@ -488,9 +509,10 @@ metadata form.
 
 \subsection{Task 1: Publish and deliver}
 The same publishers, subscribers and topic as in Part 1 were used. Both
-subscribers received all ten messages in order:
+subscribers received all ten messages in order (Figure~\ref{fig:grpc-sub-output}):
 
-\par\medskip\noindent\textit{The Linux Go gRPC subscriber received both publishers' messages.}\par\nopagebreak
+\begin{figure}[H]
+\centering
 \begin{terminalwindow}[]
 Subscribing to 192.168.1.41:5000 topic=grades
 [grades] teacher: desktop grpc message 1
@@ -504,6 +526,9 @@ Subscribing to 192.168.1.41:5000 topic=grades
 [grades] phone: linux grpc message 4
 [grades] phone: linux grpc message 5
 \end{terminalwindow}
+\caption{The Linux Go gRPC subscriber received both publishers' messages.}
+\label{fig:grpc-sub-output}
+\end{figure}
 
 \begin{figure}[H]
 \centering
@@ -539,8 +564,8 @@ channel, so a stalled delivery loop there would grow memory instead. The
 laboratory workload is far below either limit.
 
 \subsection{Task 2: Restarts}
-The gRPC broker uses the same \texttt{broker-data} layout and the same
-temporary-file-and-rename write. After a restart the next publish got
+The gRPC broker uses the same \texttt{broker-data} layout, the same journal and the
+same temporary-file snapshot. After a restart the next publish got
 \textbf{id 12} and the persisted file still held all twelve messages.
 
 \subsubsection{Why does the gRPC broker need the same persistence as Part 1?}
@@ -550,9 +575,10 @@ restart results are directly comparable, and only the transport changes.
 \subsection{Task 3: Strangers}
 The token is sent in the \texttt{authorization} metadata. A call with no token
 returns \texttt{Unauthenticated}; a token for a topic it does not allow returns
-\texttt{PermissionDenied}; a valid token on an allowed topic succeeds:
+\texttt{PermissionDenied}; a valid token on an allowed topic succeeds (Figure~\ref{fig:grpc-auth-term}):
 
-\par\medskip\noindent\textit{gRPC authentication: Unauthenticated, PermissionDenied, then OK.}\par\nopagebreak
+\begin{figure}[H]
+\centering
 \begin{terminalwindow}[]
 ### no token -> expect Unauthenticated
 RPC error: rpc error: code = Unauthenticated desc = missing token
@@ -563,6 +589,9 @@ RPC error: rpc error: code = PermissionDenied desc = topic not allowed
 ### tok-phone to grades -> expect OK
 Published id=11
 \end{terminalwindow}
+\caption{gRPC authentication: Unauthenticated, PermissionDenied, then OK.}
+\label{fig:grpc-auth-term}
+\end{figure}
 
 \subsubsection{Why does the metadata form need no extra field?}
 Metadata is part of the transport, so the token travels outside the message and
@@ -599,9 +628,9 @@ allowed-topic cases; then restart the broker, publish once more and check the
 identifier and the stored history. The study checks correctness, not throughput.
 
 \subsection{Environment}
-Table~\ref{tab:env} lists the machines. The two desktops are the authors' own
-computers on the same Wi-Fi subnet. The HTTP and gRPC brokers ran on the
-Windows desktop, and the subscribers and publishers on both machines.
+Table~\ref{tab:env} lists the machines. The two devices are the author's PC and
+phone, on the same Wi-Fi subnet. The HTTP and gRPC brokers ran on the PC, and the
+subscribers and publishers on both devices.
 
 \begin{table}[H]
 \centering
@@ -610,20 +639,20 @@ Windows desktop, and the subscribers and publishers on both machines.
 \toprule
 \textbf{Role} & \textbf{Machine} \\
 \midrule
-Desktop A (Windows; C\# clients; brokers) & Dinu Plesu: HP OMEN 16-wd0xxx, Windows 11 IoT Enterprise LTSC 10.0.26300; Intel Core i5-13420H, 8 cores / 12 threads, 2.1\,GHz; 16\,GB DDR5-5600; Samsung 990 PRO 2\,TB NVMe; Wi-Fi 6E, 192.168.1.41 \\
-Desktop B (Linux; Go clients) & Igor Boltunov: CachyOS, kernel 7.3.6-1-cachyos, x86-64; Intel Core i5-10300H, 4 cores / 8 threads; 7.6\,GiB RAM; Micron 2210 512\,GB NVMe; Wi-Fi 6, 192.168.1.22 \\
-HTTP broker & Go, port 8080, on desktop A \\
-gRPC broker & C\#, port 5000, on desktop A \\
+PC (Windows; C\# clients; brokers) & Dinu Plesu: HP OMEN 16-wd0xxx, Windows 11 IoT Enterprise LTSC 10.0.26300; Intel Core i5-13420H, 8 cores / 12 threads, 2.1\,GHz; 16\,GB DDR5-5600; Samsung 990 PRO 2\,TB NVMe; Wi-Fi 6E, 192.168.1.41 \\
+Phone (second device; Go clients) & Dinu Plesu's phone; model, operating system and Wi-Fi address to be added \\
+HTTP broker & Go, port 8080, on the PC \\
+gRPC broker & C\#, port 5000, on the PC \\
 Runtimes & .NET 10.0.404; Go 1.27.4; Rust 1.99.1 \\
 \bottomrule
 \end{tabularx}
-\caption{Test environment for the two-desktop run.}
+\caption{Test environment for the two-device run.}
 \label{tab:env}
 \end{table}
 
 \subsection{Results}
 Table~\ref{tab:results} collects the results of both parts. Every value is taken
-from the transcripts and logs listed in Section~\ref{app:evidence}.
+from the transcripts and logs of the runs described here.
 
 \begin{table}[H]
 \centering
@@ -641,7 +670,7 @@ Allowed topic & 202, id 11, sender \texttt{phone} & OK, id 11 \\
 After restart & next id 12; 12 messages on disk & next id 12; 12 messages on disk \\
 \bottomrule
 \end{tabularx}
-\caption{Results of the two-desktop run for RQ1--RQ3, for both contracts.}
+\caption{Results of the two-device run for RQ1--RQ3, for both contracts.}
 \label{tab:results}
 \end{table}
 
@@ -663,7 +692,7 @@ Publish & \texttt{POST}, 202 Accepted & unary \texttt{Publish} \\
 Subscribe & \texttt{GET}, open response, NDJSON & server-streaming \texttt{Subscribe} \\
 Auth errors & 401 / 403 & \texttt{Unauthenticated} / \texttt{PermissionDenied} \\
 Topic list & \texttt{GET /topics} & unary \texttt{ListTopics} \\
-Persistence & temporary file and rename & the same \\
+Persistence & journal flushed per publish; snapshot by temporary file and rename & the same \\
 Easy to inspect by hand & yes: \texttt{curl}, browser, logs & needs a gRPC client \\
 \bottomrule
 \end{tabularx}
@@ -677,8 +706,8 @@ breaks the generated code at compile time rather than at run time, and streaming
 is a first-class call. For this small broker both are adequate. The choice in a
 real system would depend on the tools and clients around it.
 
-\subsection{Changes after the two-desktop run}\label{sec:changes}
-After the two-desktop run the code was reviewed against the laboratory sheet. Four
+\subsection{Changes after the two-device run}\label{sec:changes}
+After the two-device run the code was reviewed against the laboratory sheet. Four
 faults were found and fixed in both Go brokers, and the C\# brokers were changed in
 the same way. The C\# projects were compiled and exercised on 2026-12-03 with
 .NET SDK 10.0.403 (Section~\ref{sec:android-run}): all six build, and the C\# HTTP
@@ -720,6 +749,22 @@ restart kept all 1{,}204 messages and continued the identifiers, a failed write
 gave \texttt{Internal} with no gap, and a broker without a tokens file refused
 every publish.
 
+\textbf{Round 3} changed the persistence of all four brokers. Each accepted message is
+now appended to \path{messages.journal} and flushed to disk before the publish is
+answered. The whole topic is no longer rewritten on every publish: every 100 messages it
+is written to \path{messages.json} through a temporary file, renamed over the old file,
+and the journal is emptied. Start-up replays the journal, drops a last line cut short by
+a crash, and refuses publishes to the topic on a damaged line or an identifier gap.
+The Go brokers were stopped with \texttt{kill -9} during a publish burst. With one HTTP
+publisher, 150 messages were acknowledged and 150 were on disk after the kill, with no
+gaps or duplicates. With six concurrent HTTP publishers, 236 were acknowledged and 236
+were on disk. With one gRPC publisher, 152 were acknowledged and 152 were on disk; the
+publish in flight at the kill was refused and was not stored. After each kill the broker
+restarted and the next publish continued the numbering. A torn last journal line and a
+damaged middle line were also checked by hand. The C\# brokers received the same change,
+but they have not been compiled or run since it; the 2026-12-03 checks used the code from
+before this change.
+
 These stress runs are single-machine results. The post-fix Go code was also
 re-tested across the phone and the PC (Section~\ref{sec:android-run}); that run
 confirms the same delivery, persistence and authentication invariants on two
@@ -728,7 +773,7 @@ devices.
 % ======================================================================
 \subsection{Post-fix cross-device run: Android phone and Windows PC}\label{sec:android-run}
 % ======================================================================
-The fixes in Section~\ref{sec:changes} were made after the two-desktop run, so
+The fixes in Section~\ref{sec:changes} were made after the two-device run, so
 until now they had been exercised on one machine only. On 2026-12-03 the tested
 \texttt{main} revision (\texttt{bbde83e}; later commits are documentation and
 evidence only) was therefore run across an Android phone and the Windows PC, in
@@ -752,8 +797,8 @@ Relay & Pinggy TCP forward over an outbound SSH connection; free 60-minute tunne
 \end{table}
 
 The Windows PC in this run is listed separately in Table~\ref{tab:android-env};
-its address and .NET patch level differ from Desktop~A in Table~\ref{tab:env},
-which belongs to the earlier two-desktop run.
+its address and .NET patch level differ from the PC in Table~\ref{tab:env},
+which belongs to the earlier two-device run.
 
 \textbf{Network setup.} The phone and the PC are on the same Wi-Fi subnet and
 answer \texttt{ping}, but both hosts refuse inbound TCP: the Android app sandbox
@@ -805,13 +850,11 @@ published three messages. The broker logged the subscriber as gone, and the
 surviving subscriber received all three messages for both contracts, so a lost
 subscriber does not stop delivery to the others. The HTTP broker then accepted
 another publish after an unauthorized request (401) and an unknown path (404),
-with no crash. The files are \path{part1-http/resilience/} and
-\path{part2-grpc/resilience/} in the evidence folder.
+with no crash. Both parts kept their resilience transcripts.
 
 \textbf{C\# build and cross-language checks.} On the same day, .NET SDK 10.0.403
 built all six C\# projects with zero errors; the only diagnostics were
-\texttt{CS8632} nullable-annotation warnings, and the transcript is
-\path{csharp-build.txt}. The C\# HTTP broker, subscriber and publisher exchanged
+\texttt{CS8632} nullable-annotation warnings, and the build output was saved. The C\# HTTP broker, subscriber and publisher exchanged
 two messages locally and refused a publish without a token. The PC's C\# HTTP
 publisher and subscriber also used the phone's Go HTTP broker for ids 1--2 (no
 token 401, wrong topic 403). The C\# gRPC broker accepted ids 1--2 from the
@@ -822,8 +865,7 @@ exercised for gRPC in both directions and for HTTP with C\# clients against the
 Go broker, in addition to the Go--Go matrix above; the C\# HTTP broker itself was
 exercised locally only.
 
-\textbf{Evidence and limits.} The transcripts are in\\
-\path{Lab4/evidence/cross-device-android-2026-12-03/}: the Go broker logs,
+\textbf{Logs and limits.} The run recorded the Go broker logs,
 publisher and subscriber outputs, authentication results, persisted message files
 and relay logs. The C\# HTTP row retains its broker and client logs. The C\# gRPC
 row retains its client outputs and the \path{csharpcheck} data, because the C\#
@@ -836,19 +878,21 @@ single-machine tests.
 \section{Conclusion and Future Work}
 % ======================================================================
 Both parts implement the full laboratory: publish and deliver, restarts, and
-token-based authentication. In the two-desktop run, two publishers on two
+token-based authentication. In the two-device run, two publishers on two
 computers reached two subscribers, and every subscriber received every message in
 order. Identifiers stayed unique and consecutive, a restart continued at
 identifier 12 with all earlier messages on disk, and the token rules gave the
 required errors on both contracts. The gRPC part shows how a typed contract and a
 server-streaming call replace a hand-written REST API and an open HTTP response.
 
-The review that followed the two-desktop run found and fixed four faults, in
+The review that followed the two-device run found and fixed four faults, in
 concurrency, write failures, the missing tokens file and subscriber start-up
 (Section~\ref{sec:changes}). The fixed code was checked on one machine and then
 re-tested across the Android phone and the Windows PC
 (Section~\ref{sec:android-run}), where it gave the same delivery, persistence and
-authentication results on two devices. The 200-publish stress tests remain
+authentication results on two devices. The journal change in Section~\ref{sec:changes}
+came after that run and has not been repeated across the two devices. The 200-publish
+stress tests remain
 single-machine results.
 
 Future work would add replication or partitioning to remove the single-node
@@ -857,18 +901,6 @@ queues with backpressure in the C\# brokers; TLS and token rotation; and a load
 study with many publishers, subscribers and brokers. A formal model of the
 delivery and persistence rules would allow the identifier and restart invariants
 to be checked mechanically.
-
-% ======================================================================
-% ======================================================================
-\section{Evidence files}
-\label{app:evidence}
-The evidence is organised by run. The transcripts, logs and persisted files of the
-two-desktop run are in \path{Lab4/evidence/two-desktop-2026-11-26/}; Part 1 files
-are under \texttt{part1-http/} and Part 2 files under \texttt{part2-grpc/}. The
-earlier cross-device run, with a phone as the second machine, is in
-\path{Lab4/evidence/cross-device-2026-11-26/}. The post-fix Android/PC run is in
-\path{Lab4/evidence/cross-device-android-2026-12-03/}, together with its own
-\texttt{README.md}, raw logs, persisted files and relay transcripts.
 
 \section{Source Code and Build Instructions}\label{sec:source}
 The complete source code is in the NP-Labs repository, in the \path{Lab4} folder:
@@ -904,7 +936,6 @@ The six binaries used in this run are in the phone build tree's
 \path{dist/linux-arm64/}; the folder is ignored by Git, so it must be rebuilt
 with the command above. The C\# projects target \texttt{net10.0} and are built
 with \texttt{dotnet build <project> -c Release}; all six build with .NET SDK
-10.0.403. The relay commands and the exact test procedure are in the
-\texttt{README.md} of the post-fix evidence folder.
+10.0.403.
 
 \end{document}

@@ -20,6 +20,10 @@ class Program
     static readonly byte[] Newline = Encoding.UTF8.GetBytes("\n");
     static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(5);
     const int MaxBody = 1024 * 1024;
+    // messages.journal: append-only, one JSON line per accepted message, flushed per publish
+    const string JournalName = "messages.journal";
+    // how many journal lines build up before messages.json is rewritten and the journal emptied
+    const int CompactEvery = 100;
 
     class Message
     {
@@ -36,6 +40,7 @@ class Program
         public List<Message> Messages = new();
         public List<Subscriber> Subscribers = new();
         public string LoadError; // set when messages.json could not be read; publishes are refused
+        public int Journaled; // lines in the journal not yet folded into messages.json
         public object Lock = new();
     }
     // One open answer of GET /topics/{topic}/stream. Deliveries are queued without
@@ -59,7 +64,7 @@ class Program
         if (!prefix.EndsWith("/")) prefix += "/";
         Directory.CreateDirectory(dataDir);
         LoadTopics();
-        Log($"Tokens file: {Path.GetFullPath(tokensFile)}");
+        Log($"Tokens file: {Path.GetFullPath(tokensFile)} (read on every publish)");
 
         // background delivery
         new Thread(DeliveryLoop) { IsBackground = true }.Start();
@@ -110,6 +115,7 @@ class Program
                     Log($"ERROR topic={topicName}: cannot read {file} ({e.Message}); publishes to this topic are refused until the file is repaired or removed");
                 }
             }
+            if (topic.LoadError == null) ReplayJournal(topic);
             lock (TopicsLock) Topics[topicName] = topic;
         }
     }
@@ -202,7 +208,7 @@ class Program
             res.StatusCode = 400; WriteText(res, ""); return;
         }
         // Task3: token auth. A token from the tokens file is always required. With no
-        // tokens file LookupToken finds nothing, so every publish is refused (fail closed).
+        // readable tokens file every publish is refused (fail closed).
         string? auth = req.Headers["Authorization"];
         if (string.IsNullOrEmpty(auth) || !auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {
@@ -213,13 +219,21 @@ class Program
             return;
         }
         string tok = auth.Substring("Bearer ".Length).Trim();
-        TokenInfo? tokenInfo = LookupToken(tok);
+        TokenInfo? tokenInfo = LookupToken(tok, out bool tokensReadable);
+        if (!tokensReadable)
+        {
+            res.StatusCode = 401;
+            res.Headers["WWW-Authenticate"] = "Bearer";
+            WriteText(res, "");
+            Log($"Publish unauthorized (tokens file unreadable) {client} topic={topicName}");
+            return;
+        }
         if (tokenInfo == null)
         {
             res.StatusCode = 401;
             res.Headers["WWW-Authenticate"] = "Bearer";
             WriteText(res, "");
-            Log($"Publish unauthorized (unknown token, or no tokens file) {client} topic={topicName}");
+            Log($"Publish unauthorized (unknown token) {client} topic={topicName}");
             return;
         }
         if (!tokenInfo.Topics.Contains(topicName))
@@ -288,10 +302,13 @@ class Program
                 };
                 topic.Messages.Add(msg);
                 // saved under the topic lock, so the file always holds the latest state
-                saved = SaveTopic(topic);
+                saved = AppendJournal(topic, msg);
                 if (saved)
                 {
                     topic.NextId++;
+                    topic.Journaled++;
+                    if (topic.Journaled >= CompactEvery && !CompactTopic(topic))
+                        Log($"WARN topic={topicName}: snapshot not updated, journal kept");
                     // queued under the same lock, so delivery order matches id order
                     DeliveryQueue.Add(new DeliveryItem { Msg = msg });
                 }
@@ -422,19 +439,177 @@ class Program
         }
     }
 
-    static TokenInfo? LookupToken(string token)
+    // Appends one message to the topic's journal and flushes it to disk before returning.
+    // The caller holds topic.Lock. A failed write cuts the journal back to its old length,
+    // so a refused message never comes back.
+    static bool AppendJournal(Topic topic, Message msg)
     {
-        if (!File.Exists(tokensFile)) return null;
-        foreach (var line in File.ReadAllLines(tokensFile))
+        try
         {
-            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length < 3) continue;
-            if (parts[0] == token)
+            string dir = Path.Combine(dataDir, topic.Name);
+            Directory.CreateDirectory(dir);
+            byte[] data = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msg, FileJson) + "\n");
+            using (var fs = new FileStream(Path.Combine(dir, JournalName), FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read))
             {
-                return new TokenInfo { Publisher = parts[1], Topics = new List<string>(parts[2].Split(',')) };
+                long start = fs.Seek(0, SeekOrigin.End);
+                try
+                {
+                    fs.Write(data, 0, data.Length);
+                    fs.Flush(true);
+                }
+                catch
+                {
+                    fs.SetLength(start);
+                    throw;
+                }
+            }
+            return true;
+        }
+        catch (Exception e)
+        {
+            Log($"Persist error topic={topic.Name}: {e.Message}");
+            return false;
+        }
+    }
+
+    // Folds the journal into messages.json and then empties the journal. A crash between
+    // the two steps is harmless: ReplayJournal skips the journal lines the snapshot holds.
+    static bool CompactTopic(Topic topic)
+    {
+        if (!SaveTopic(topic)) return false;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dataDir, topic.Name, JournalName), Array.Empty<byte>());
+            topic.Journaled = 0;
+            return true;
+        }
+        catch (Exception e)
+        {
+            Log($"Persist error topic={topic.Name}: cannot empty the journal: {e.Message}");
+            return false;
+        }
+    }
+
+    // Adds the journal's messages that the snapshot does not hold yet. A last line cut short
+    // by a crash is dropped and the file is cut back to the last complete line, so the next
+    // append starts on a line of its own. Any other damage sets LoadError, which refuses
+    // publishes to the topic, and the file is left as it is.
+    static void ReplayJournal(Topic topic)
+    {
+        string path = Path.Combine(dataDir, topic.Name, JournalName);
+        if (!File.Exists(path)) return;
+        byte[] data = File.ReadAllBytes(path);
+        int pos = 0;   // start of the next line
+        int good = 0;  // bytes up to and including the last complete line
+        int added = 0;
+        while (pos < data.Length)
+        {
+            int nl = Array.IndexOf(data, (byte)'\n', pos);
+            if (nl < 0)
+            {
+                Log($"WARN topic={topic.Name}: dropping an unfinished journal line; the broker stopped during a write");
+                try
+                {
+                    using (var fs = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+                    {
+                        fs.SetLength(good);
+                    }
+                }
+                catch (Exception e)
+                {
+                    topic.LoadError = e.Message;
+                    Log($"ERROR topic={topic.Name}: cannot cut the journal back: {e.Message}");
+                }
+                break;
+            }
+            string line = Encoding.UTF8.GetString(data, pos, nl - pos);
+            pos = nl + 1;
+            Message m = null;
+            try
+            {
+                m = JsonSerializer.Deserialize<Message>(line, FileJson);
+            }
+            catch (JsonException)
+            {
+                m = null;
+            }
+            if (m == null)
+            {
+                topic.LoadError = $"journal line {topic.Journaled + 1} is damaged";
+                Log($"ERROR topic={topic.Name}: {topic.LoadError}; publishes to this topic are refused until the files are repaired");
+                return;
+            }
+            good = pos;
+            topic.Journaled++;
+            if (m.Id < topic.NextId) continue; // the snapshot already holds this message
+            if (m.Id != topic.NextId)
+            {
+                topic.LoadError = $"journal has id {m.Id} where {topic.NextId} was expected";
+                Log($"ERROR topic={topic.Name}: {topic.LoadError}; publishes to this topic are refused until the files are repaired");
+                return;
+            }
+            topic.Messages.Add(m);
+            topic.NextId = m.Id + 1;
+            added++;
+        }
+        if (added > 0) Log($"topic={topic.Name}: {added} messages restored from the journal");
+    }
+
+    static readonly object tokenLock = new();
+    static string lastTokenState = "";
+
+    // Reads the tokens file on every call, so an edit takes effect at the next publish.
+    // Returns the token's entry, or null when the token is not in the file. readable is
+    // false when the file cannot be read at all. A change of the file, or of whether it
+    // can be read, is written to the log once.
+    static TokenInfo? LookupToken(string token, out bool readable)
+    {
+        string abs = Path.GetFullPath(tokensFile);
+        string text;
+        try
+        {
+            // File.ReadAllText detects the UTF-8 and UTF-16 byte order marks that Windows tools write
+            text = File.ReadAllText(tokensFile);
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            readable = false;
+            string unreadable = "unreadable:" + e.Message;
+            lock (tokenLock)
+            {
+                if (unreadable != lastTokenState)
+                {
+                    lastTokenState = unreadable;
+                    Log($"Tokens file cannot be read: {abs} ({e.Message}). Publishes are refused until it can be read.");
+                }
+            }
+            return null;
+        }
+        readable = true;
+        // one entry per line: <token> <publisher> <topic1,topic2>; any white space separates the fields
+        var seen = new HashSet<string>();
+        TokenInfo? found = null;
+        int entries = 0, skipped = 0;
+        foreach (var line in text.Split('\n'))
+        {
+            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) continue;
+            if (parts.Length < 3) { skipped++; continue; }
+            if (!seen.Add(parts[0])) continue; // the first line that names a token wins
+            entries++;
+            if (parts[0] == token)
+                found = new TokenInfo { Publisher = parts[1], Topics = new List<string>(parts[2].Split(',')) };
+        }
+        string loaded = "loaded:" + text;
+        lock (tokenLock)
+        {
+            if (loaded != lastTokenState)
+            {
+                lastTokenState = loaded;
+                Log($"Tokens file loaded: {abs} ({entries} tokens, {skipped} lines skipped)");
             }
         }
-        return null;
+        return found;
     }
 
     class TokenInfo { public string Publisher; public List<string> Topics; }

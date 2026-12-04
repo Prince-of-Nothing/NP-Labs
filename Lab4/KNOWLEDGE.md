@@ -23,8 +23,9 @@ topic.
 
 - Tokens file lines: `<token> <publisher> <topic1,topic2>`.
 - Missing/unknown token → 401 + `WWW-Authenticate: Bearer`; wrong topic → 403.
-- Persistence: `broker-data/<topic>/messages.json`, written to `.tmp` then moved
-  into place; ids resume from max(id)+1.
+- Persistence: `broker-data/<topic>/messages.journal` gets one line per accepted message,
+  flushed before the answer; `messages.json` is a snapshot rewritten through `.tmp` and renamed
+  every 100 messages; ids resume from max(id)+1 after replaying the journal.
 
 ## gRPC contract (Part 2)
 
@@ -80,11 +81,13 @@ removed. The Go HTTP broker also has a 30-second write deadline. gRPC: the reque
 context is cancelled, or a send fails, and the Subscribe handler returns and removes the
 stream. The Go gRPC broker's keepalive pings close a dead connection, which fails the send.
 
-**How does a restart lose nothing?** After every accepted message the topic is
-serialized to a temporary file and moved over `messages.json`. On startup the
-broker loads every topic file and sets `NextId = max(id)+1`, so old messages and
-id continuity survive a kill. A crash during the write leaves the old file intact
-because the replacement is a rename.
+**How does a restart lose nothing?** Every accepted message is appended to the topic's
+journal and flushed to disk before the publish is answered. Every 100 messages the whole topic
+is written to a temporary file and renamed over `messages.json`, and the journal is emptied.
+On startup the broker loads `messages.json`, replays the journal lines it does not hold yet, and
+sets `NextId = max(id)+1`, so old messages and id continuity survive a kill. A line cut short by
+the crash is dropped. A crash during a snapshot leaves the old file intact, because the
+replacement is a rename.
 
 **Why is the broker not an existing broker?** The lab requires the broker itself:
 only the standard HTTP server/client (Part 1) and gRPC (Part 2); RabbitMQ, Kafka,
@@ -126,8 +129,12 @@ same two cases.
 
 ## Cross-device notes (2026-11-26)
 
-- `tokens.txt` may start with a UTF-8 BOM (Notepad/PowerShell); the Go brokers
-  strip it before parsing, so the first token does not become unknown (401).
+- `tokens.txt` is read again on every publish, so edits apply at once. It may be UTF-8 with
+  or without a BOM, or UTF-16 (Windows PowerShell 5 `>`); the Go brokers decode both. A read
+  error (file missing in the folder the broker started from, a lock, a folder with that name)
+  refuses every publish and is logged once. Each broker logs the full path at startup and a
+  line when the content changes. The C# brokers got the same change but were not compiled.
+- Subscribers take `topic` or `topic1,topic2`: one stream per topic, output `[topic] sender: body`.
 - A token is always required: with no `tokens.txt`, every publish gets 401. The
   broker records the **token owner** as the sender,
   not a client-supplied name; topic names are validated so they cannot escape

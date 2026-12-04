@@ -27,11 +27,30 @@ the folder you start a broker from, as the steps below show.
 A broker started without a readable tokens file refuses every publish (401 for HTTP,
 `Unauthenticated` for gRPC).
 
+The file is read again on every publish, so you can add, remove or change a token (or its
+topic list) while the broker runs, with no restart. Each broker prints the full path of the
+file at startup and writes a log line each time the content changes
+(`Tokens file loaded: <path> (N tokens, M lines skipped)`) or the file cannot be read.
+If a change seems to have no effect, compare that path with the file you edited: the
+default `tokens.txt` is looked up in the folder you start the broker from, so every broker
+folder has its own copy and editing another copy changes nothing. UTF-8 (with or
+without a BOM), UTF-16 (what Windows PowerShell 5 writes with `>`), Windows line endings and
+tabs between the fields are accepted. The C# brokers got the same change but have not been
+compiled or run since; the Go brokers were tested.
+
 Where each broker looks for the file:
 
 - Go brokers: `-tokens <path>`; default `tokens.txt` in the folder you start from.
 - C# HTTP broker: a second argument after the address; default `tokens.txt` in the folder you start from.
 - C# gRPC broker: the `TOKENS_FILE` environment variable; default `tokens.txt` in the folder you start from.
+
+## Following several topics
+
+Every subscriber (Go and C#, HTTP and gRPC) takes one topic or several, separated by commas
+and without spaces: `grades` or `grades,news`. It opens one stream per topic, and each
+message is shown as `[topic] sender: body`. When a stream ends the line
+`Stream ended: topic=<name>` is printed, and the program exits when all streams have ended.
+Any number of subscribers can follow the same topic at the same time.
 
 ## Part 1 — HTTP
 
@@ -80,10 +99,14 @@ API:
   write to it fails. A slow subscriber keeps its messages and does not hold up the others.
   The Go broker also removes a subscriber whose write stalls for 30 seconds. The C# broker has
   no write timeout, so a subscriber that never reads again stays until its connection fails.
-- Restart: messages are stored per topic in `broker-data/`; temp file + rename,
-  written under the topic's publish lock (a failed write answers 500). Ids continue
-  after restart. If a topic's `messages.json` cannot be read, the broker logs an error and
-  refuses publishes to that topic (500 / `Internal`), so the file is not overwritten.
+- Restart: each accepted message is appended to `broker-data/<topic>/messages.journal` and
+  flushed to disk before the publish is answered; a failed write answers 500 and the message is
+  dropped. Every 100 messages the topic is written to `messages.json` through a temp file and
+  renamed over the old one, and the journal is emptied. On start the broker loads `messages.json`,
+  replays the journal lines it does not hold yet, and continues the ids. A last journal line cut
+  short by a crash is dropped. If `messages.json` cannot be read, or the journal has a damaged line
+  or an id gap, the broker logs an error and refuses publishes to that topic (500 / `Internal`), so
+  no file is overwritten.
 - Tokens: missing or unknown token → 401 + `WWW-Authenticate: Bearer`; wrong topic → 403.
   The sender is the token's owner; a `sender` field in the body is ignored.
 - Default prefix is `http://localhost:8080/` so it runs without Administrator.
