@@ -1,0 +1,3 @@
+[06:16:34.808] Stock loaded from stock-state.json: coffee=20, tea=24, croissant=21
+[06:16:34.815] Started 12 workers
+[06:16:34.819] Listening on 0.0.0.0:5000

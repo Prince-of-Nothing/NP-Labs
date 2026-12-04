@@ -1,0 +1,13 @@
+{
+  "sent": 0,
+  "accepted": 0,
+  "refused": 0,
+  "ready": 0,
+  "pending": 0,
+  "avg_accept_latency_ms": 0,
+  "max_accept_latency_ms": 0,
+  "avg_ready_wait_ms": 0,
+  "max_ready_wait_ms": 0,
+  "avg_total_ms": 0,
+  "max_total_ms": 0
+}

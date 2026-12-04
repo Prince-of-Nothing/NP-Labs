@@ -1,0 +1,8 @@
+[06:21:34.452] Stock initialized: coffee=24, tea=46, croissant=30
+[06:21:34.453] Started 12 workers
+[06:21:34.454] Listening on 0.0.0.0:5000
+[06:21:36.506] Connection from 127.0.0.1:51052
+[06:21:37.452] MENU to 127.0.0.1:51052
+[06:21:38.458] Order 1 accepted from 127.0.0.1:51052, prep 4000ms
+[06:21:42.498] Order 1 ready for 127.0.0.1:51052
+[06:21:43.100] Disconnected: 127.0.0.1:51052

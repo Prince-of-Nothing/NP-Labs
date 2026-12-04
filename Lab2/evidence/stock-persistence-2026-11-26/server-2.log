@@ -1,0 +1,8 @@
+[06:16:22.563] Stock loaded from stock-state.json: coffee=20, tea=19, croissant=21
+[06:16:22.573] Started 12 workers
+[06:16:22.577] Listening on 0.0.0.0:5000
+[06:16:26.542] Connection from 127.0.0.1:49983
+[06:16:27.495] MENU to 127.0.0.1:49983
+[06:16:32.166] Connection from 127.0.0.1:49985
+[06:16:32.190] Provider identified: 127.0.0.1:49985
+[06:16:33.128] Delivery from 127.0.0.1:49985: tea=5

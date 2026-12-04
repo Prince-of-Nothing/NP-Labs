@@ -1,0 +1,10 @@
+[06:21:43.125] Stock loaded from stock-state.json: coffee=23, tea=46, croissant=30
+[06:21:43.125] Started 12 workers
+[06:21:43.126] Listening on 0.0.0.0:5000
+[06:21:45.187] Connection from 127.0.0.1:51061
+[06:21:46.125] MENU to 127.0.0.1:51061
+[06:21:50.726] Disconnected: 127.0.0.1:51061
+[06:21:50.796] Connection from 127.0.0.1:51063
+[06:21:50.819] Provider identified: 127.0.0.1:51063
+[06:21:51.747] Delivery from 127.0.0.1:51063
+[06:21:53.342] Disconnected: 127.0.0.1:51063

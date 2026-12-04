@@ -1,0 +1,7 @@
+[06:16:11.525] Stock initialized: coffee=21, tea=19, croissant=21
+[06:16:11.535] Started 12 workers
+[06:16:11.539] Listening on 0.0.0.0:5000
+[06:16:15.517] Connection from 127.0.0.1:63840
+[06:16:16.464] MENU to 127.0.0.1:63840
+[06:16:17.474] Order 1 accepted from 127.0.0.1:63840, prep 4000ms
+[06:16:21.854] Order 1 ready for 127.0.0.1:63840
