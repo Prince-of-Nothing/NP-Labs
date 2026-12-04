@@ -17,12 +17,52 @@ broker; subscribers know only the broker. Two parts, same tasks.
 - `part1-http/go`, `part2-grpc/go` — Go implementations (stdlib HTTP,
   `google.golang.org/grpc`).
 
+## Before you run: the tokens file
+
+Publishing needs a token. The brokers read the tokens from `tokens.txt`, one line per
+token: `<token> <publisher> <topic1,topic2>`. `tokens.example.txt` in this folder holds the
+sample tokens for the lab. The real `tokens.txt` is not in Git, so copy the sample into
+the folder you start a broker from, as the steps below show.
+
+A broker started without a readable tokens file refuses every publish (401 for HTTP,
+`Unauthenticated` for gRPC).
+
+Where each broker looks for the file:
+
+- Go brokers: `-tokens <path>`; default `tokens.txt` in the folder you start from.
+- C# HTTP broker: a second argument after the address; default `tokens.txt` in the folder you start from.
+- C# gRPC broker: the `TOKENS_FILE` environment variable; default `tokens.txt` in the folder you start from.
+
 ## Part 1 — HTTP
 
+C# broker (run from `part1-http/broker`, where the token file goes):
+
 ```powershell
-dotnet run --project part1-http/broker -- http://localhost:8080/
+cd part1-http/broker
+copy ..\..\tokens.example.txt tokens.txt
+dotnet run -- http://localhost:8080/
+```
+
+Go broker (run from `part1-http/go`, needs Go 1.24 or later):
+
+```powershell
+cd part1-http/go
+copy ..\..\tokens.example.txt tokens.txt
+go run ./broker -addr :8080
+```
+
+Subscriber and publisher, from this folder (either language, either broker):
+
+```powershell
 dotnet run --project part1-http/subscriber -- http://localhost:8080 grades
-dotnet run --project part1-http/publisher -- http://localhost:8080 grades teacher [token]
+dotnet run --project part1-http/publisher -- http://localhost:8080 grades teacher tok-teacher
+```
+
+Go clients (from `part1-http/go`):
+
+```powershell
+go run ./subscriber http://localhost:8080 grades
+go run ./publisher http://localhost:8080 grades teacher tok-teacher
 ```
 
 API:
@@ -34,51 +74,65 @@ API:
 | `GET /topics` | 200 OK, topics and sizes |
 
 - Publish saves the message, queues it and answers at once; a background delivery
-  task writes it to every subscriber of the topic, in order.
-- A subscriber that disappears does not stop delivery to the others (detected
-  with a heartbeat write, removed on failure).
+  task queues it for every subscriber of the topic, in order, and each subscriber's own
+  thread writes it out.
+- A subscriber that disappears does not stop delivery to the others. It is removed when a
+  write to it fails. A slow subscriber keeps its messages and does not hold up the others.
+  The Go broker also removes a subscriber whose write stalls for 30 seconds. The C# broker has
+  no write timeout, so a subscriber that never reads again stays until its connection fails.
 - Restart: messages are stored per topic in `broker-data/`; temp file + rename,
   written under the topic's publish lock (a failed write answers 500). Ids continue
-  after restart.
-- Tokens: `tokens.txt` lines are `<token> <publisher> <topic1,topic2>`.
-  Missing/unknown token → 401 + `WWW-Authenticate: Bearer`; wrong topic → 403.
-  A token is always required: with no `tokens.txt`, every publish gets 401.
+  after restart. If a topic's `messages.json` cannot be read, the broker logs an error and
+  refuses publishes to that topic (500 / `Internal`), so the file is not overwritten.
+- Tokens: missing or unknown token → 401 + `WWW-Authenticate: Bearer`; wrong topic → 403.
+  The sender is the token's owner; a `sender` field in the body is ignored.
 - Default prefix is `http://localhost:8080/` so it runs without Administrator.
   To accept LAN connections on Windows, run once as Administrator:
   `powershell -ExecutionPolicy Bypass -File enable-lan-http.ps1` (adds the
   `HttpListener` URL ACL and the firewall rule), then start the broker with
   `http://+:8080/` (on Linux/Docker `http://+:8080/` works directly).
 
-Go (from `part1-http/go`):
-
-```powershell
-go run ./broker -addr :8080
-go run ./subscriber http://localhost:8080 grades
-go run ./publisher http://localhost:8080 grades teacher [token]
-```
-
 ## Part 2 — gRPC
 
+C# broker (run from `part2-grpc/broker`, where the token file goes):
+
 ```powershell
-dotnet run --project part2-grpc/broker
-dotnet run --project part2-grpc/subscriber -- http://localhost:5000 grades
-dotnet run --project part2-grpc/publisher -- http://localhost:5000 grades teacher [token]
+cd part2-grpc/broker
+copy ..\..\tokens.example.txt tokens.txt
+dotnet run
 ```
 
-- `Publish` unary, `Subscribe` server-streaming, `ListTopics` unary.
-- No HTTP API in this part (only gRPC).
-- Same persistence and token rules; token travels in `authorization` metadata.
-- Missing/unknown token → `Unauthenticated`; topic not allowed → `PermissionDenied`.
-
-Go (from `part2-grpc/go`, generated stubs in `pb/`):
+Go broker (run from `part2-grpc/go`, needs Go 1.26 or later; `go.mod` says so):
 
 ```powershell
+cd part2-grpc/go
+copy ..\..\tokens.example.txt tokens.txt
 go run ./broker -addr :5000
-go run ./subscriber localhost:5000 grades
-go run ./publisher localhost:5000 grades teacher [token]
 ```
 
-Regenerate the stubs after editing the proto:
+Subscriber and publisher, from this folder (either language, either broker):
+
+```powershell
+dotnet run --project part2-grpc/subscriber -- http://localhost:5000 grades
+dotnet run --project part2-grpc/publisher -- http://localhost:5000 grades teacher tok-teacher
+```
+
+Go clients (from `part2-grpc/go`; they take `host:port`, not a URL):
+
+```powershell
+go run ./subscriber localhost:5000 grades
+go run ./publisher localhost:5000 grades teacher tok-teacher
+```
+
+- `Publish` unary, `Subscribe` server-streaming, `ListTopics` unary. Every call is logged.
+- No HTTP API in this part (only gRPC).
+- Same persistence and delivery rules as Part 1.
+- The token travels only in the `authorization` metadata (`Bearer <token>`).
+  Missing or unknown token → `Unauthenticated`; topic not allowed → `PermissionDenied`.
+- Keepalive: the Go broker pings each client every 30 seconds and closes a connection that does
+  not answer, so a dead subscriber is removed.
+- Regenerate the Go stubs after editing the proto (the body token field was removed and its
+  number reserved):
 
 ```powershell
 protoc --go_out=pb --go_opt=paths=source_relative `

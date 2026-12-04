@@ -25,7 +25,7 @@ class Program
             if (line.Trim().Length == 0) continue;
             try
             {
-                var reply = client.Publish(new PublishRequest { Topic = topic, Sender = sender, Body = line, Token = token ?? "" }, md);
+                var reply = client.Publish(new PublishRequest { Topic = topic, Sender = sender, Body = line }, md);
                 Console.WriteLine($"Published id={reply.Id}");
             }
             catch (Grpc.Core.RpcException e)

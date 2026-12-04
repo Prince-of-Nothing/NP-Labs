@@ -43,7 +43,7 @@ func main() {
 			continue
 		}
 		ctx := context.Background()
-		req := &pb.PublishRequest{Topic: topic, Sender: sender, Body: line, Token: token}
+		req := &pb.PublishRequest{Topic: topic, Sender: sender, Body: line}
 		if token != "" {
 			ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
 		}

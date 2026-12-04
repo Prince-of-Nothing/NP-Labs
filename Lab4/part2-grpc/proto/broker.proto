@@ -9,11 +9,15 @@ service Broker {
   rpc ListTopics (ListTopicsRequest) returns (ListTopicsReply);
 }
 
+// The token is not part of the request body. It travels in the "authorization"
+// metadata as "Bearer <token>". Field 4 used to carry the token in the body; it is
+// reserved so that it cannot be reused by mistake.
 message PublishRequest {
+  reserved 4;
+  reserved "token";
   string topic = 1;
   string sender = 2;
   string body = 3;
-  string token = 4;
 }
 
 message PublishReply {

@@ -69,12 +69,16 @@ get consecutive, unique ids. The topic map has its own lock because new topics
 can be created concurrently.
 
 **How does one publish reach several subscribers?** The delivery task keeps a
-list of open subscriber streams/channels per topic, snapshots it, and writes the
-message to each. A failed write removes that subscriber; the others continue.
+list of open subscribers per topic, snapshots it, and appends the message to each
+subscriber's own queue. Appending never waits, so the delivery task never waits for a
+client. Each subscriber's handler writes its queue out in order. A failed write removes
+that subscriber; the others continue.
 
-**How is a gone subscriber detected?** HTTP: a periodic heartbeat write (and any
-message write) fails → subscriber marked dead and removed. gRPC: the request's
-context is cancelled → the Subscribe handler returns and removes the stream.
+**How is a gone subscriber detected?** HTTP: the heartbeat write (sent every 5 seconds
+when there is no message) or a message write fails, so the subscriber is marked dead and
+removed. The Go HTTP broker also has a 30-second write deadline. gRPC: the request's
+context is cancelled, or a send fails, and the Subscribe handler returns and removes the
+stream. The Go gRPC broker's keepalive pings close a dead connection, which fails the send.
 
 **How does a restart lose nothing?** After every accepted message the topic is
 serialized to a temporary file and moved over `messages.json`. On startup the
@@ -99,9 +103,14 @@ the table of methods and fields.
 messages as they arrive, as the lab requires. Persistence is for surviving a
 broker restart and continuing ids, not for replaying history to a new subscriber.
 
-**Slow subscriber.** HTTP subscribers are removed when a write fails; the Go
-implementation drops a subscriber whose buffered channel is full. Delivery to
-the remaining subscribers continues; one slow client cannot stall the broker.
+**Slow subscriber.** Each subscriber has its own queue. Delivery only appends to the
+queues, so it never waits for a client, and one slow client cannot hold up the others.
+A subscriber is removed when it can no longer receive: a write to it fails (the client
+has gone or the connection is dead). The Go HTTP broker also removes one whose write stalls
+for 30 seconds. The Go gRPC broker sends keepalive pings, which close a dead connection.
+A subscriber that is slow but alive keeps its messages. It is not dropped because its queue
+is long. The C# brokers have no write timeout, so a subscriber that stops reading and never
+resumes stays connected until its connection fails.
 
 **Token errors.** HTTP uses 401 for "no/unknown token" and 403 for "valid token,
 topic not allowed". gRPC uses `Unauthenticated` and `PermissionDenied` for the

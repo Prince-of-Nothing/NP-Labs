@@ -17,6 +17,9 @@ class Program
     static readonly Dictionary<string, Topic> Topics = new();
     static readonly BlockingCollection<DeliveryItem> DeliveryQueue = new();
     static HttpListener listener;
+    static readonly byte[] Newline = Encoding.UTF8.GetBytes("\n");
+    static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(5);
+    const int MaxBody = 1024 * 1024;
 
     class Message
     {
@@ -32,16 +35,19 @@ class Program
         public long NextId = 1;
         public List<Message> Messages = new();
         public List<Subscriber> Subscribers = new();
+        public string LoadError; // set when messages.json could not be read; publishes are refused
         public object Lock = new();
     }
+    // One open answer of GET /topics/{topic}/stream. Deliveries are queued without
+    // blocking; the subscriber's own thread (HandleSubscribe) writes the queue out.
     class Subscriber
     {
-        public HttpListenerResponse Response;
-        public Stream Stream;
-        public volatile bool Alive = true;
-        public object WriteLock = new();
+        public string Topic;
         public string Client = "?";
+        public volatile bool Alive = true;
+        public BlockingCollection<Outgoing> Queue = new(new ConcurrentQueue<Outgoing>());
     }
+    class Outgoing { public long Id; public byte[] Data; }
     class DeliveryItem { public Message Msg; }
 
     static void Log(string msg) { Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] {msg}"); }
@@ -49,11 +55,12 @@ class Program
     static void Main(string[] args)
     {
         string prefix = args.Length >= 1 ? args[0] : "http://localhost:8080/";
+        if (args.Length >= 2) tokensFile = args[1]; // optional: the tokens file to use
         if (!prefix.EndsWith("/")) prefix += "/";
         Directory.CreateDirectory(dataDir);
         LoadTopics();
+        Log($"Tokens file: {Path.GetFullPath(tokensFile)}");
 
-        // load tokens (optional)
         // background delivery
         new Thread(DeliveryLoop) { IsBackground = true }.Start();
 
@@ -78,6 +85,7 @@ class Program
         foreach (var dir in Directory.GetDirectories(dataDir))
         {
             string topicName = Path.GetFileName(dir);
+            if (!ValidTopic(topicName)) continue;
             string file = Path.Combine(dir, "messages.json");
             var topic = new Topic { Name = topicName };
             if (File.Exists(file))
@@ -94,7 +102,13 @@ class Program
                         topic.NextId = maxId + 1;
                     }
                 }
-                catch (Exception e) { Log($"Load error {topicName}: {e.Message}"); }
+                catch (Exception e)
+                {
+                    // Keep the unreadable file as it is: refuse publishes rather than
+                    // overwrite it with a new file that starts again at id 1.
+                    topic.LoadError = e.Message;
+                    Log($"ERROR topic={topicName}: cannot read {file} ({e.Message}); publishes to this topic are refused until the file is repaired or removed");
+                }
             }
             lock (TopicsLock) Topics[topicName] = topic;
         }
@@ -117,6 +131,19 @@ class Program
             }
             return t;
         }
+    }
+
+    // Matches /topics/{topic}{suffix} and gives the topic. A path too short to hold
+    // both parts does not match, so it falls through to 404 instead of an exception.
+    static bool TopicRoute(string path, string suffix, out string topic)
+    {
+        const string prefix = "/topics/";
+        topic = "";
+        if (!path.StartsWith(prefix, StringComparison.Ordinal) || !path.EndsWith(suffix, StringComparison.Ordinal)) return false;
+        int length = path.Length - prefix.Length - suffix.Length;
+        if (length < 0) return false;
+        topic = path.Substring(prefix.Length, length);
+        return true;
     }
 
     static void HandleContext(HttpListenerContext ctx)
@@ -143,17 +170,15 @@ class Program
                 return;
             }
             // POST /topics/{topic}/messages
-            if (req.HttpMethod == "POST" && path.StartsWith("/topics/") && path.EndsWith("/messages"))
+            if (req.HttpMethod == "POST" && TopicRoute(path, "/messages", out string postTopic))
             {
-                string topicName = path.Substring("/topics/".Length, path.Length - "/topics/".Length - "/messages".Length);
-                HandlePublish(ctx, topicName, client);
+                HandlePublish(ctx, postTopic, client);
                 return;
             }
             // GET /topics/{topic}/stream
-            if (req.HttpMethod == "GET" && path.StartsWith("/topics/") && path.EndsWith("/stream"))
+            if (req.HttpMethod == "GET" && TopicRoute(path, "/stream", out string streamTopic))
             {
-                string topicName = path.Substring("/topics/".Length, path.Length - "/topics/".Length - "/stream".Length);
-                HandleSubscribe(ctx, topicName, client);
+                HandleSubscribe(ctx, streamTopic, client);
                 return;
             }
             Log($"404 {req.HttpMethod} {req.Url.AbsolutePath} from {client}");
@@ -204,6 +229,13 @@ class Program
             Log($"Publish forbidden {client} topic={topicName}");
             return;
         }
+        if (req.ContentLength64 > MaxBody)
+        {
+            res.StatusCode = 413;
+            WriteText(res, "");
+            Log($"413 body too large topic={topicName} from {client}");
+            return;
+        }
 
         // read body
         string bodyStr;
@@ -235,6 +267,13 @@ class Program
             sender = tokenInfo.Publisher;
 
             var topic = GetOrCreateTopic(topicName);
+            if (topic.LoadError != null)
+            {
+                res.StatusCode = 500;
+                WriteText(res, "");
+                Log($"Publish refused topic={topicName} from {client}: messages.json is unreadable ({topic.LoadError})");
+                return;
+            }
             Message msg;
             bool saved;
             lock (topic.Lock)
@@ -277,6 +316,9 @@ class Program
         }
     }
 
+    // One subscriber: this thread writes the subscriber's queue to the client, in order.
+    // An empty line is sent when nothing has arrived for a while (a heartbeat). A failed
+    // write means the client has gone, and the subscriber is removed.
     static void HandleSubscribe(HttpListenerContext ctx, string topicName, string client)
     {
         var res = ctx.Response;
@@ -290,79 +332,70 @@ class Program
         res.ContentType = "application/x-ndjson";
         res.SendChunked = true;
         var stream = res.OutputStream;
-        var sub = new Subscriber { Response = res, Stream = stream, Alive = true, Client = client };
+        var sub = new Subscriber { Topic = topicName, Client = client };
         lock (topic.Lock) topic.Subscribers.Add(sub);
         Log($"Subscriber added topic={topicName} {client}");
-        // send the status and headers now, so the subscriber knows it is subscribed
-        try { stream.Flush(); } catch { }
-
-        // keep open; detect disconnect via periodic heartbeat write
         try
         {
+            // send the status and headers now, so the subscriber knows it is subscribed
+            stream.Flush();
             while (sub.Alive)
             {
-                Thread.Sleep(5000);
-                if (!sub.Alive) break;
-                try
+                if (sub.Queue.TryTake(out var item, (int)HeartbeatInterval.TotalMilliseconds))
                 {
-                    // heartbeat (empty line) to detect client disconnect
-                    lock (sub.WriteLock)
-                    {
-                        byte[] hb = Encoding.UTF8.GetBytes("\n");
-                        sub.Stream.Write(hb, 0, hb.Length);
-                        sub.Stream.Flush();
-                    }
+                    stream.Write(item.Data, 0, item.Data.Length);
+                    stream.Flush();
+                    Log($"Delivered id={item.Id} topic={topicName} to {client}: ok");
                 }
-                catch
+                else
                 {
-                    sub.Alive = false;
+                    stream.Write(Newline, 0, Newline.Length);
+                    stream.Flush();
                 }
             }
         }
-        catch { }
-        // cleanup
-        lock (topic.Lock) topic.Subscribers.Remove(sub);
-        sub.Alive = false;
-        try { stream.Close(); } catch { }
-        try { res.Close(); } catch { }
-        Log($"Subscriber gone topic={topicName} {client}");
+        catch (Exception e)
+        {
+            Log($"Subscriber dropped topic={topicName} {client}: write failed: {e.Message}");
+        }
+        finally
+        {
+            sub.Alive = false;
+            lock (topic.Lock) topic.Subscribers.Remove(sub);
+            try { stream.Close(); } catch { }
+            try { res.Close(); } catch { }
+            Log($"Subscriber gone topic={topicName} {client}");
+        }
     }
 
-    // Note: HandleSubscribe above busy-waits; better to block on a wait handle. We'll instead keep thread blocked reading from request input? 
-    // We'll implement a simpler approach: after registering, block until a closed flag set by delivery on write failure.
-
+    // Takes the published messages in id order and queues each one for every subscriber
+    // of its topic. Queuing never blocks, so no subscriber can hold up the others.
     static void DeliveryLoop()
     {
         foreach (var item in DeliveryQueue.GetConsumingEnumerable())
         {
-            var msg = item.Msg;
-            Topic topic;
-            lock (TopicsLock) Topics.TryGetValue(msg.Topic, out topic);
-            if (topic == null) continue;
-            List<Subscriber> subs;
-            lock (topic.Lock) subs = new List<Subscriber>(topic.Subscribers);
-            string line = JsonSerializer.Serialize(new { id = msg.Id, topic = msg.Topic, sender = msg.Sender, body = msg.Body, time = msg.Time }) + "\n";
-            byte[] data = Encoding.UTF8.GetBytes(line);
-            foreach (var sub in subs)
+            try
             {
-                if (!sub.Alive) continue;
-                try
+                var msg = item.Msg;
+                Topic topic;
+                lock (TopicsLock) Topics.TryGetValue(msg.Topic, out topic);
+                if (topic == null) continue;
+                List<Subscriber> subs;
+                lock (topic.Lock) subs = new List<Subscriber>(topic.Subscribers);
+                // one JSON line per message, shared by every subscriber of the topic
+                string line = JsonSerializer.Serialize(new { id = msg.Id, topic = msg.Topic, sender = msg.Sender, body = msg.Body, time = msg.Time }) + "\n";
+                var outgoing = new Outgoing { Id = msg.Id, Data = Encoding.UTF8.GetBytes(line) };
+                foreach (var sub in subs)
                 {
-                    lock (sub.WriteLock)
-                    {
-                        sub.Stream.Write(data, 0, data.Length);
-                        sub.Stream.Flush();
-                    }
-                    Log($"Delivered id={msg.Id} topic={msg.Topic} to {sub.Client}: ok");
+                    if (sub.Alive) sub.Queue.Add(outgoing);
                 }
-                catch
-                {
-                    sub.Alive = false;
-                    Log($"Delivery id={msg.Id} topic={msg.Topic} to {sub.Client}: write failed, subscriber removed");
-                }
+                lock (topic.Lock) topic.Subscribers.RemoveAll(s => !s.Alive);
             }
-            // cleanup dead
-            lock (topic.Lock) topic.Subscribers.RemoveAll(s => !s.Alive);
+            catch (Exception e)
+            {
+                // keep the delivery thread running: one bad message must not stop the others
+                Log($"Delivery error: {e.Message}");
+            }
         }
     }
 

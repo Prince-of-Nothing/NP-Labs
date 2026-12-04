@@ -1,6 +1,5 @@
 using Grpc.Core;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -17,7 +16,9 @@ public class BrokerService : Broker.Broker.BrokerBase
     static readonly object TopicsLock = new();
     static readonly Dictionary<string, Topic> Topics = new();
     static readonly Channel<DeliveryItem> DeliveryQueue = Channel.CreateUnbounded<DeliveryItem>();
-    static readonly string tokensFile = "tokens.txt";
+    // The tokens file: the TOKENS_FILE environment variable if set, otherwise tokens.txt
+    // in the folder the broker is started from.
+    static readonly string tokensFile = Environment.GetEnvironmentVariable("TOKENS_FILE") ?? "tokens.txt";
 
     static BrokerService()
     {
@@ -35,16 +36,26 @@ public class BrokerService : Broker.Broker.BrokerBase
         public long NextId = 1;
         public List<MessageRec> Messages = new();
         public List<Sub> Subscribers = new();
+        public string LoadError; // set when messages.json could not be read; publishes are refused
         public object Lock = new();
     }
-    class Sub { public IServerStreamWriter<Broker.Message> Writer = null!; public string Client = "?"; }
+    // One open Subscribe call. Deliveries are queued without blocking; the call's own
+    // handler writes the queue to its client, so a slow client only slows itself.
+    class Sub
+    {
+        public string Client = "?";
+        public Channel<Broker.Message> Queue = Channel.CreateUnbounded<Broker.Message>();
+    }
     class DeliveryItem { public MessageRec Msg = null!; }
+
+    static void Log(string text) { Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] {text}"); }
 
     static void LoadTopics()
     {
         foreach (var dir in Directory.GetDirectories(dataDir))
         {
             string name = Path.GetFileName(dir);
+            if (!ValidTopic(name)) continue;
             string file = Path.Combine(dir, "messages.json");
             var topic = new Topic { Name = name };
             if (File.Exists(file))
@@ -54,7 +65,13 @@ public class BrokerService : Broker.Broker.BrokerBase
                     var msgs = JsonSerializer.Deserialize<List<MessageRec>>(File.ReadAllText(file), FileJson);
                     if (msgs != null) { topic.Messages = msgs; topic.NextId = msgs.Select(m => m.Id).DefaultIfEmpty(0).Max() + 1; }
                 }
-                catch { }
+                catch (Exception e)
+                {
+                    // Keep the unreadable file as it is: refuse publishes rather than
+                    // overwrite it with a new file that starts again at id 1.
+                    topic.LoadError = e.Message;
+                    Log($"ERROR topic={name}: cannot read {file} ({e.Message}); publishes to this topic are refused until the file is repaired or removed");
+                }
             }
             lock (TopicsLock) Topics[name] = topic;
         }
@@ -79,20 +96,34 @@ public class BrokerService : Broker.Broker.BrokerBase
         }
     }
 
+    // Logs a refused publish and returns the error to send back to the client.
+    static RpcException Refuse(StatusCode code, string detail, string topic, string peer)
+    {
+        Log($"Publish rejected topic={topic} from {peer}: {code} {detail}");
+        return new RpcException(new Status(code, detail));
+    }
+
     public override Task<PublishReply> Publish(PublishRequest request, ServerCallContext context)
     {
         string topicName = request.Topic;
-        if (!ValidTopic(topicName)) throw new RpcException(new Status(StatusCode.InvalidArgument, "invalid topic name"));
-        // auth: a token from the tokens file is always required. With no tokens file
-        // LookupToken finds nothing, so every publish is refused (fail closed).
-        string? token = string.IsNullOrEmpty(request.Token) ? context.RequestHeaders.GetValue("authorization") : request.Token;
-        if (token != null && token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) token = token.Substring(7).Trim();
-        if (string.IsNullOrEmpty(token)) throw new RpcException(new Status(StatusCode.Unauthenticated, "missing token"));
-        TokenInfo? ti = LookupToken(token);
-        if (ti == null) throw new RpcException(new Status(StatusCode.Unauthenticated, "unknown token"));
-        if (!ti.Topics.Contains(topicName)) throw new RpcException(new Status(StatusCode.PermissionDenied, "topic not allowed"));
+        string peer = context.Peer;
+        // auth: the token comes only from the "authorization" metadata ("Bearer <token>").
+        // Without a tokens file LookupToken finds nothing, so every publish is refused (fail closed).
+        string token = context.RequestHeaders.GetValue("authorization");
+        if (string.IsNullOrWhiteSpace(token)) throw Refuse(StatusCode.Unauthenticated, "missing token", topicName, peer);
+        token = token.Trim();
+        if (token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) token = token.Substring(7).Trim();
+        TokenInfo ti = LookupToken(token);
+        if (ti == null) throw Refuse(StatusCode.Unauthenticated, "unknown token", topicName, peer);
+        if (!ti.Topics.Contains(topicName)) throw Refuse(StatusCode.PermissionDenied, "topic not allowed", topicName, peer);
+        if (!ValidTopic(topicName)) throw Refuse(StatusCode.InvalidArgument, "invalid topic name", topicName, peer);
 
         var topic = GetOrCreate(topicName);
+        if (topic.LoadError != null)
+        {
+            Log($"Publish refused topic={topicName} from {peer}: messages.json is unreadable ({topic.LoadError})");
+            throw new RpcException(new Status(StatusCode.Internal, "topic unavailable: stored messages cannot be read"));
+        }
         MessageRec msg;
         bool saved;
         lock (topic.Lock)
@@ -115,28 +146,43 @@ public class BrokerService : Broker.Broker.BrokerBase
             }
         }
         if (!saved) throw new RpcException(new Status(StatusCode.Internal, "could not save the message"));
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] Publish id={msg.Id} topic={topicName} from {context.Peer}: ok");
+        Log($"Publish id={msg.Id} topic={topicName} from {peer}: ok");
         return Task.FromResult(new PublishReply { Id = msg.Id, Topic = msg.Topic, Sender = msg.Sender, Body = msg.Body, Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(msg.Time.ToUniversalTime()) });
     }
 
-    public override async Task Subscribe(SubscribeRequest request, IServerStreamWriter<Message> responseStream, ServerCallContext context)
+    public override async Task Subscribe(SubscribeRequest request, IServerStreamWriter<Broker.Message> responseStream, ServerCallContext context)
     {
-        if (!ValidTopic(request.Topic)) throw new RpcException(new Status(StatusCode.InvalidArgument, "invalid topic name"));
+        string peer = context.Peer;
+        if (!ValidTopic(request.Topic))
+        {
+            Log($"Subscribe rejected: invalid topic name \"{request.Topic}\" from {peer}");
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "invalid topic name"));
+        }
         var topic = GetOrCreate(request.Topic);
-        var me = new Sub { Writer = responseStream, Client = context.Peer };
+        var me = new Sub { Client = peer };
         lock (topic.Lock) topic.Subscribers.Add(me);
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] Subscriber added topic={request.Topic} {context.Peer}");
+        Log($"Subscriber added topic={request.Topic} {peer}");
         try
         {
             // send the headers now, so the subscriber knows the stream is open before the first message
             await context.WriteResponseHeadersAsync(new Metadata());
-            await Task.Delay(Timeout.Infinite, context.CancellationToken);
+            // Messages are written in queue order. The loop ends when the call is cancelled
+            // (the client went away) or when a write fails.
+            await foreach (var m in me.Queue.Reader.ReadAllAsync(context.CancellationToken))
+            {
+                await responseStream.WriteAsync(m);
+                Log($"Delivered id={m.Id} topic={request.Topic} to {peer}: ok");
+            }
         }
-        catch (TaskCanceledException) { }
+        catch (OperationCanceledException) { }
+        catch (Exception e)
+        {
+            Log($"Subscriber dropped topic={request.Topic} {peer}: write failed: {e.Message}");
+        }
         finally
         {
             lock (topic.Lock) topic.Subscribers.Remove(me);
-            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] Subscriber gone topic={request.Topic} {context.Peer}");
+            Log($"Subscriber gone topic={request.Topic} {peer}");
         }
     }
 
@@ -150,29 +196,32 @@ public class BrokerService : Broker.Broker.BrokerBase
                 lock (kv.Value.Lock) reply.Topics.Add(new TopicInfo { Name = kv.Key, Size = kv.Value.Messages.Count });
             }
         }
+        Log($"ListTopics from {context.Peer}: {reply.Topics.Count} topics");
         return Task.FromResult(reply);
     }
 
+    // Takes the published messages in id order and queues each one for every subscriber of
+    // its topic. Queuing never blocks, so one slow client cannot hold up the others.
     static async Task DeliveryLoop()
     {
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] DeliveryLoop started");
+        Log("DeliveryLoop started");
         await foreach (var item in DeliveryQueue.Reader.ReadAllAsync())
         {
-            var msg = item.Msg;
-            Topic topic;
-            lock (TopicsLock) Topics.TryGetValue(msg.Topic, out topic);
-            if (topic == null) continue;
-            List<Sub> subs;
-            lock (topic.Lock) subs = new List<Sub>(topic.Subscribers);
-            var m = new Broker.Message { Id = msg.Id, Topic = msg.Topic, Sender = msg.Sender, Body = msg.Body, Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(msg.Time.ToUniversalTime()) };
-            foreach (var sub in subs)
+            try
             {
-                try { await sub.Writer.WriteAsync(m); Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] Delivered id={msg.Id} topic={msg.Topic} to {sub.Client}: ok"); }
-                catch
-                {
-                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] Delivery id={msg.Id} topic={msg.Topic} to {sub.Client}: write failed, subscriber removed");
-                    lock (topic.Lock) topic.Subscribers.Remove(sub);
-                }
+                var msg = item.Msg;
+                Topic topic;
+                lock (TopicsLock) Topics.TryGetValue(msg.Topic, out topic);
+                if (topic == null) continue;
+                List<Sub> subs;
+                lock (topic.Lock) subs = new List<Sub>(topic.Subscribers);
+                var m = new Broker.Message { Id = msg.Id, Topic = msg.Topic, Sender = msg.Sender, Body = msg.Body, Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(msg.Time.ToUniversalTime()) };
+                foreach (var sub in subs) sub.Queue.Writer.TryWrite(m);
+            }
+            catch (Exception e)
+            {
+                // keep the delivery loop running: one bad message must not stop the others
+                Log($"Delivery error: {e.Message}");
             }
         }
     }
@@ -194,12 +243,12 @@ public class BrokerService : Broker.Broker.BrokerBase
         }
         catch (Exception e)
         {
-            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] Persist error topic={topic.Name}: {e.Message}");
+            Log($"Persist error topic={topic.Name}: {e.Message}");
             return false;
         }
     }
 
-    static TokenInfo? LookupToken(string token)
+    static TokenInfo LookupToken(string token)
     {
         if (!File.Exists(tokensFile)) return null;
         foreach (var line in File.ReadAllLines(tokensFile))

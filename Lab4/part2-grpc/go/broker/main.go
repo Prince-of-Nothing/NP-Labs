@@ -15,6 +15,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
@@ -31,6 +32,37 @@ type MessageRec struct {
 	Time   time.Time `json:"time"`
 }
 
+// subscriber is one open Subscribe stream. Deliveries are appended to its queue
+// without blocking, so a slow subscriber never holds up the others. Its handler
+// sends the queue out in order, and the stream is removed only when a send fails
+// (the client is gone or the connection is dead).
+type subscriber struct {
+	client string
+	mu     sync.Mutex
+	queue  []*pb.Message
+	wake   chan struct{} // holds at most one signal: the queue is not empty
+}
+
+// push appends a message to the queue. It never blocks.
+func (s *subscriber) push(m *pb.Message) {
+	s.mu.Lock()
+	s.queue = append(s.queue, m)
+	s.mu.Unlock()
+	select {
+	case s.wake <- struct{}{}:
+	default: // a signal is already waiting
+	}
+}
+
+// take removes and returns everything queued so far.
+func (s *subscriber) take() []*pb.Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	batch := s.queue
+	s.queue = nil
+	return batch
+}
+
 // Topic holds the messages of one topic. mu protects its fields. pubMu makes one
 // publish at a time: take the id, store the message, write the file and queue the
 // delivery all happen under it, so the ids, the file and the delivery order agree.
@@ -38,7 +70,8 @@ type Topic struct {
 	Name     string
 	NextID   int64
 	Messages []MessageRec
-	Subs     map[chan *pb.Message]string // open streams -> client address
+	Subs     map[*subscriber]struct{}
+	loadErr  error // set when messages.json could not be read; publishes are refused
 	mu       sync.Mutex
 	pubMu    sync.Mutex
 }
@@ -59,6 +92,10 @@ type Broker struct {
 // used as a directory name, so nothing else is allowed.
 var validTopic = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
+func newTopic(name string) *Topic {
+	return &Topic{Name: name, NextID: 1, Subs: map[*subscriber]struct{}{}}
+}
+
 func NewBroker(dataDir, tokensFile string) *Broker {
 	b := &Broker{
 		dataDir:    dataDir,
@@ -75,15 +112,20 @@ func NewBroker(dataDir, tokensFile string) *Broker {
 func (b *Broker) load() {
 	entries, _ := os.ReadDir(b.dataDir)
 	for _, e := range entries {
-		if !e.IsDir() {
+		name := e.Name()
+		if !e.IsDir() || !validTopic.MatchString(name) {
 			continue
 		}
-		name := e.Name()
-		t := &Topic{Name: name, NextID: 1, Subs: map[chan *pb.Message]string{}}
+		t := newTopic(name)
 		path := filepath.Join(b.dataDir, name, "messages.json")
 		if data, err := os.ReadFile(path); err == nil {
 			var msgs []MessageRec
-			if json.Unmarshal(data, &msgs) == nil {
+			if err := json.Unmarshal(data, &msgs); err != nil {
+				// Keep the unreadable file as it is: refuse publishes rather than
+				// overwrite it with a new file that starts again at id 1.
+				t.loadErr = err
+				log.Printf("ERROR topic=%s: cannot read %s (%v); publishes to this topic are refused until the file is repaired or removed", name, path, err)
+			} else {
 				t.Messages = msgs
 				for _, m := range msgs {
 					if m.ID >= t.NextID {
@@ -101,7 +143,7 @@ func (b *Broker) topic(name string) *Topic {
 	defer b.mu.Unlock()
 	t, ok := b.topics[name]
 	if !ok {
-		t = &Topic{Name: name, NextID: 1, Subs: map[chan *pb.Message]string{}}
+		t = newTopic(name)
 		b.topics[name] = t
 		os.MkdirAll(filepath.Join(b.dataDir, name), 0755)
 	}
@@ -144,9 +186,9 @@ func toProto(m MessageRec) *pb.Message {
 	}
 }
 
-// deliveryLoop writes the published messages, one at a time and in publish order,
-// to the open streams of each topic. Every subscriber therefore sees one topic's
-// messages in id order.
+// deliveryLoop takes the published messages, in publish order, and queues each one
+// for every subscriber of its topic. Queuing never blocks, so the order is kept and
+// no subscriber can hold up the others. Each Subscribe handler sends its own queue.
 func (b *Broker) deliveryLoop() {
 	for msg := range b.deliver {
 		b.mu.Lock()
@@ -156,26 +198,14 @@ func (b *Broker) deliveryLoop() {
 			continue
 		}
 		t.mu.Lock()
-		subs := make(map[chan *pb.Message]string, len(t.Subs))
-		for ch, client := range t.Subs {
-			subs[ch] = client
+		subs := make([]*subscriber, 0, len(t.Subs))
+		for s := range t.Subs {
+			subs = append(subs, s)
 		}
 		t.mu.Unlock()
 		pm := toProto(msg)
-		for ch, client := range subs {
-			select {
-			case ch <- pm:
-				log.Printf("Delivered id=%d topic=%s to %s", msg.ID, msg.Topic, client)
-			default:
-				// the subscriber stopped reading: forget it; the others still get the message
-				t.mu.Lock()
-				if _, ok := t.Subs[ch]; ok {
-					delete(t.Subs, ch)
-					close(ch)
-				}
-				t.mu.Unlock()
-				log.Printf("Subscriber removed (too slow) topic=%s client=%s", msg.Topic, client)
-			}
+		for _, s := range subs {
+			s.push(pm)
 		}
 	}
 }
@@ -216,20 +246,16 @@ func peerAddr(ctx context.Context) string {
 	return "unknown"
 }
 
-// authorize requires a token from the tokens file on every publish and returns
-// the token's publisher. With no tokens file no token can match, so every
+// authorize requires the token in the "authorization" metadata on every publish and
+// returns the token's publisher. With no tokens file no token can match, so every
 // publish is refused (fail closed).
-func (b *Broker) authorize(ctx context.Context, topic string, reqToken string) (string, error) {
-	tok := reqToken
-	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		if vals := md.Get("authorization"); len(vals) > 0 {
-			tok = vals[0]
-		}
-	}
-	if tok == "" {
+func (b *Broker) authorize(ctx context.Context, topic string) (string, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	vals := md.Get("authorization")
+	if len(vals) == 0 || strings.TrimSpace(vals[0]) == "" {
 		return "", status.Error(codes.Unauthenticated, "missing token")
 	}
-	tok = strings.TrimSpace(tok)
+	tok := strings.TrimSpace(vals[0])
 	if strings.HasPrefix(strings.ToLower(tok), "bearer ") {
 		tok = strings.TrimSpace(tok[7:])
 	}
@@ -245,7 +271,7 @@ func (b *Broker) authorize(ctx context.Context, topic string, reqToken string) (
 
 func (b *Broker) Publish(ctx context.Context, req *pb.PublishRequest) (*pb.PublishReply, error) {
 	client := peerAddr(ctx)
-	owner, err := b.authorize(ctx, req.Topic, req.Token)
+	owner, err := b.authorize(ctx, req.Topic)
 	if err != nil {
 		log.Printf("Publish rejected topic=%s from %s: %v", req.Topic, client, err)
 		return nil, err
@@ -256,6 +282,10 @@ func (b *Broker) Publish(ctx context.Context, req *pb.PublishRequest) (*pb.Publi
 	}
 
 	t := b.topic(req.Topic)
+	if t.loadErr != nil {
+		log.Printf("Publish refused topic=%s from %s: messages.json is unreadable (%v)", req.Topic, client, t.loadErr)
+		return nil, status.Error(codes.Internal, "topic unavailable: stored messages cannot be read")
+	}
 	t.pubMu.Lock() // one publish at a time per topic: ids, the file and the delivery order agree
 	t.mu.Lock()
 	// The sender is the token's publisher; the sender field of the request is ignored.
@@ -284,21 +314,20 @@ func (b *Broker) Publish(ctx context.Context, req *pb.PublishRequest) (*pb.Publi
 }
 
 func (b *Broker) Subscribe(req *pb.SubscribeRequest, stream grpc.ServerStreamingServer[pb.Message]) error {
+	client := peerAddr(stream.Context())
 	if !validTopic.MatchString(req.Topic) {
+		log.Printf("Subscribe rejected: invalid topic name %q from %s", req.Topic, client)
 		return status.Error(codes.InvalidArgument, "invalid topic name")
 	}
-	client := peerAddr(stream.Context())
 	t := b.topic(req.Topic)
-	ch := make(chan *pb.Message, 64)
+	s := &subscriber{client: client, wake: make(chan struct{}, 1)}
 	t.mu.Lock()
-	t.Subs[ch] = client
+	t.Subs[s] = struct{}{}
 	t.mu.Unlock()
 	log.Printf("Subscriber added topic=%s %s", req.Topic, client)
 	defer func() {
 		t.mu.Lock()
-		if _, ok := t.Subs[ch]; ok {
-			delete(t.Subs, ch)
-		}
+		delete(t.Subs, s)
 		t.mu.Unlock()
 		log.Printf("Subscriber gone topic=%s %s", req.Topic, client)
 	}()
@@ -307,23 +336,30 @@ func (b *Broker) Subscribe(req *pb.SubscribeRequest, stream grpc.ServerStreaming
 	if err := stream.SendHeader(metadata.MD{}); err != nil {
 		return err
 	}
-
 	for {
-		select {
-		case m, ok := <-ch:
-			if !ok {
+		batch := s.take()
+		if len(batch) == 0 {
+			select {
+			case <-s.wake:
+				continue
+			case <-stream.Context().Done():
 				return nil
 			}
+		}
+		for _, m := range batch {
+			// A send fails only when the client has gone or its connection is dead.
+			// Keepalive (see main) closes dead connections, so the stream is removed then.
 			if err := stream.Send(m); err != nil {
+				log.Printf("Subscriber dropped topic=%s %s: send failed: %v", req.Topic, client, err)
 				return err
 			}
-		case <-stream.Context().Done():
-			return nil
+			log.Printf("Delivered id=%d topic=%s to %s", m.Id, m.Topic, client)
 		}
 	}
 }
 
 func (b *Broker) ListTopics(ctx context.Context, req *pb.ListTopicsRequest) (*pb.ListTopicsReply, error) {
+	client := peerAddr(ctx)
 	reply := &pb.ListTopicsReply{}
 	b.mu.Lock()
 	for name, t := range b.topics {
@@ -332,6 +368,7 @@ func (b *Broker) ListTopics(ctx context.Context, req *pb.ListTopicsRequest) (*pb
 		t.mu.Unlock()
 	}
 	b.mu.Unlock()
+	log.Printf("ListTopics from %s: %d topics", client, len(reply.Topics))
 	return reply, nil
 }
 
@@ -346,7 +383,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("listen: %v", err)
 	}
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.KeepaliveParams(keepalive.ServerParameters{
+		Time:    30 * time.Second, // ping a silent client every 30 s
+		Timeout: 10 * time.Second, // close the connection if the ping is not answered
+	}))
 	pb.RegisterBrokerServer(srv, b)
 	log.Printf("gRPC broker listening on %s", *addr)
 	if err := srv.Serve(lis); err != nil {

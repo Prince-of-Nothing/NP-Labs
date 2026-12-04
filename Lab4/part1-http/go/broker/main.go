@@ -22,6 +22,43 @@ type Message struct {
 	Time   time.Time `json:"time"`
 }
 
+// maxBody limits one publish request. A larger body is refused with 413.
+const maxBody = 1 << 20
+
+// writeTimeout is how long one write to a subscriber may stall before the
+// broker decides that subscriber can no longer receive, and removes it.
+const writeTimeout = 30 * time.Second
+
+// subscriber is one open answer of GET /topics/{topic}/stream. Deliveries are
+// appended to its queue without blocking, so a slow subscriber never holds up
+// the others. Its stream handler writes the queue out in order.
+type subscriber struct {
+	client string
+	mu     sync.Mutex
+	queue  []Message
+	wake   chan struct{} // holds at most one signal: the queue is not empty
+}
+
+// push appends a message to the queue. It never blocks.
+func (s *subscriber) push(m Message) {
+	s.mu.Lock()
+	s.queue = append(s.queue, m)
+	s.mu.Unlock()
+	select {
+	case s.wake <- struct{}{}:
+	default: // a signal is already waiting
+	}
+}
+
+// take removes and returns everything queued so far.
+func (s *subscriber) take() []Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	batch := s.queue
+	s.queue = nil
+	return batch
+}
+
 // Topic holds the messages of one topic. mu protects its fields. pubMu makes one
 // publish at a time: take the id, store the message, write the file and queue the
 // delivery all happen under it, so the ids, the file and the delivery order agree.
@@ -29,7 +66,8 @@ type Topic struct {
 	Name        string
 	NextID      int64
 	Messages    []Message
-	Subscribers map[chan Message]string // open answers -> client address
+	Subscribers map[*subscriber]struct{}
+	loadErr     error // set when messages.json could not be read; publishes are refused
 	mu          sync.Mutex
 	pubMu       sync.Mutex
 }
@@ -49,6 +87,10 @@ type Broker struct {
 // used as a directory name, so nothing else is allowed.
 var validTopic = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
+func newTopic(name string) *Topic {
+	return &Topic{Name: name, NextID: 1, Subscribers: map[*subscriber]struct{}{}}
+}
+
 func NewBroker(dataDir, tokensFile string) *Broker {
 	b := &Broker{
 		dataDir:    dataDir,
@@ -65,15 +107,20 @@ func NewBroker(dataDir, tokensFile string) *Broker {
 func (b *Broker) load() {
 	entries, _ := os.ReadDir(b.dataDir)
 	for _, e := range entries {
-		if !e.IsDir() {
+		name := e.Name()
+		if !e.IsDir() || !validTopic.MatchString(name) {
 			continue
 		}
-		name := e.Name()
+		t := newTopic(name)
 		path := filepath.Join(b.dataDir, name, "messages.json")
-		t := &Topic{Name: name, Subscribers: map[chan Message]string{}, NextID: 1}
 		if data, err := os.ReadFile(path); err == nil {
 			var msgs []Message
-			if json.Unmarshal(data, &msgs) == nil {
+			if err := json.Unmarshal(data, &msgs); err != nil {
+				// Keep the unreadable file as it is: refuse publishes rather than
+				// overwrite it with a new file that starts again at id 1.
+				t.loadErr = err
+				log.Printf("ERROR topic=%s: cannot read %s (%v); publishes to this topic are refused until the file is repaired or removed", name, path, err)
+			} else {
 				t.Messages = msgs
 				for _, m := range msgs {
 					if m.ID >= t.NextID {
@@ -91,7 +138,7 @@ func (b *Broker) topic(name string) *Topic {
 	defer b.mu.Unlock()
 	t, ok := b.topics[name]
 	if !ok {
-		t = &Topic{Name: name, Subscribers: map[chan Message]string{}, NextID: 1}
+		t = newTopic(name)
 		b.topics[name] = t
 		os.MkdirAll(filepath.Join(b.dataDir, name), 0755)
 	}
@@ -127,9 +174,9 @@ func (b *Broker) persist(t *Topic) error {
 	return os.Rename(tmp, path) // replaces the old file on Linux and on Windows
 }
 
-// deliveryLoop writes the published messages, one at a time and in publish order,
-// to the open answers of each topic. Every subscriber therefore sees one topic's
-// messages in id order.
+// deliveryLoop takes the published messages, in publish order, and queues each one
+// for every subscriber of its topic. Queuing never blocks, so the order is kept and
+// no subscriber can hold up the others. Each stream handler writes its own queue.
 func (b *Broker) deliveryLoop() {
 	for msg := range b.deliver {
 		b.mu.Lock()
@@ -139,25 +186,13 @@ func (b *Broker) deliveryLoop() {
 			continue
 		}
 		t.mu.Lock()
-		subs := make(map[chan Message]string, len(t.Subscribers))
-		for ch, client := range t.Subscribers {
-			subs[ch] = client
+		subs := make([]*subscriber, 0, len(t.Subscribers))
+		for s := range t.Subscribers {
+			subs = append(subs, s)
 		}
 		t.mu.Unlock()
-		for ch, client := range subs {
-			select {
-			case ch <- msg:
-				log.Printf("Delivered id=%d topic=%s to %s", msg.ID, msg.Topic, client)
-			default:
-				// the subscriber stopped reading: forget it; the others still get the message
-				t.mu.Lock()
-				if _, ok := t.Subscribers[ch]; ok {
-					delete(t.Subscribers, ch)
-					close(ch)
-				}
-				t.mu.Unlock()
-				log.Printf("Subscriber removed (too slow) topic=%s client=%s", msg.Topic, client)
-			}
+		for _, s := range subs {
+			s.push(msg)
 		}
 	}
 }
@@ -257,19 +292,36 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 		return
 	}
 
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err != nil {
+		w.WriteHeader(413)
+		log.Printf("413 body too large or unreadable topic=%s from %s: %v", topicName, r.RemoteAddr, err)
+		return
+	}
+	// The body must be a JSON object. "null" decodes without error, so check for a map.
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(body, &probe); err != nil || probe == nil {
+		w.WriteHeader(400)
+		log.Printf("400 invalid json from %s topic=%s", r.RemoteAddr, topicName)
+		return
+	}
 	// The sender is the token's publisher; a "sender" field in the body is ignored.
 	var in struct {
 		Sender string `json:"sender"`
 		Body   string `json:"body"`
 	}
-	body, _ := io.ReadAll(r.Body)
 	if err := json.Unmarshal(body, &in); err != nil {
 		w.WriteHeader(400)
-		log.Printf("400 invalid json from %s topic=%s", r.RemoteAddr, topicName)
+		log.Printf("400 malformed message from %s topic=%s: %v", r.RemoteAddr, topicName, err)
 		return
 	}
 
 	t := b.topic(topicName)
+	if t.loadErr != nil {
+		w.WriteHeader(500)
+		log.Printf("Publish refused topic=%s from %s: messages.json is unreadable (%v)", topicName, r.RemoteAddr, t.loadErr)
+		return
+	}
 	t.pubMu.Lock() // one publish at a time per topic: ids, the file and the delivery order agree
 	t.mu.Lock()
 	msg := Message{ID: t.NextID, Topic: topicName, Sender: ti.Publisher, Body: in.Body, Time: time.Now().UTC()}
@@ -285,7 +337,7 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 	}
 	t.NextID++
 	t.mu.Unlock()
-	b.deliver <- msg // waits here only when the deliveries are far behind
+	b.deliver <- msg // waits here only when the delivery loop is far behind
 	t.pubMu.Unlock()
 
 	writeJSON(w, 202, msg)
@@ -294,43 +346,51 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 
 func (b *Broker) stream(w http.ResponseWriter, r *http.Request, topicName string) {
 	t := b.topic(topicName)
-	ch := make(chan Message, 64)
+	s := &subscriber{client: r.RemoteAddr, wake: make(chan struct{}, 1)}
 	t.mu.Lock()
-	t.Subscribers[ch] = r.RemoteAddr
+	t.Subscribers[s] = struct{}{}
 	t.mu.Unlock()
 	log.Printf("Subscriber added topic=%s %s", topicName, r.RemoteAddr)
+	defer func() {
+		t.mu.Lock()
+		delete(t.Subscribers, s)
+		t.mu.Unlock()
+		log.Printf("Subscriber gone topic=%s %s", topicName, r.RemoteAddr)
+	}()
 
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(200)
-	flusher, _ := w.(http.Flusher)
-	if flusher != nil {
-		// send the status and headers now, so the subscriber knows it is subscribed
-		flusher.Flush()
+	rc := http.NewResponseController(w)
+	// send the status and headers now, so the subscriber knows it is subscribed
+	if err := rc.Flush(); err != nil {
+		return
 	}
 	enc := json.NewEncoder(w)
-loop:
 	for {
-		select {
-		case m, ok := <-ch:
-			if !ok {
-				break loop
+		batch := s.take()
+		if len(batch) == 0 {
+			select {
+			case <-s.wake:
+				continue
+			case <-r.Context().Done():
+				return
 			}
+		}
+		for _, m := range batch {
+			// A write that stalls for writeTimeout means the subscriber cannot receive
+			// any more. Only then is it removed; a slow subscriber keeps its messages.
+			_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
 			if err := enc.Encode(m); err != nil {
-				break loop
+				log.Printf("Subscriber dropped topic=%s %s: write failed or stalled: %v", topicName, r.RemoteAddr, err)
+				return
 			}
-			if flusher != nil {
-				flusher.Flush()
+			if err := rc.Flush(); err != nil {
+				log.Printf("Subscriber dropped topic=%s %s: write failed or stalled: %v", topicName, r.RemoteAddr, err)
+				return
 			}
-		case <-r.Context().Done():
-			break loop
+			log.Printf("Delivered id=%d topic=%s to %s", m.ID, m.Topic, r.RemoteAddr)
 		}
 	}
-	t.mu.Lock()
-	if _, ok := t.Subscribers[ch]; ok {
-		delete(t.Subscribers, ch)
-	}
-	t.mu.Unlock()
-	log.Printf("Subscriber gone topic=%s %s", topicName, r.RemoteAddr)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {
