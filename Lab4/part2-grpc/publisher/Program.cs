@@ -11,7 +11,7 @@ class Program
         string broker = args[0];
         string topic = args[1];
         string sender = args[2];
-        string? token = args.Length >= 4 ? args[3] : null;
+        string token = args.Length >= 4 ? args[3] : null;
 
         using var channel = GrpcChannel.ForAddress(broker);
         var client = new Broker.Broker.BrokerClient(channel);
@@ -20,12 +20,14 @@ class Program
         if (token != null) md.Add("authorization", $"Bearer {token}");
         while (true)
         {
-            string? line = Console.ReadLine();
+            string line = Console.ReadLine();
             if (line == null) break;
             if (line.Trim().Length == 0) continue;
             try
             {
-                var reply = client.Publish(new PublishRequest { Topic = topic, Sender = sender, Body = line }, md);
+                // a publish that gets no answer in 15 seconds is reported instead of waiting for ever
+                var reply = client.Publish(new PublishRequest { Topic = topic, Sender = sender, Body = line }, md,
+                    deadline: DateTime.UtcNow.AddSeconds(15));
                 Console.WriteLine($"Published id={reply.Id}");
             }
             catch (Grpc.Core.RpcException e)

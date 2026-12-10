@@ -10,10 +10,14 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"google.golang.org/grpc"
@@ -41,13 +45,20 @@ type MessageRec struct {
 // (the client is gone or the connection is dead).
 type subscriber struct {
 	client string
-	mu     sync.Mutex
-	queue  []*pb.Message
-	wake   chan struct{} // holds at most one signal: the queue is not empty
+	// skip is the newest id the topic had when this subscriber subscribed. A message
+	// with an id up to skip is not queued by push: it was either sent in the resume
+	// replay already or was published before the subscription.
+	skip  int64
+	mu    sync.Mutex
+	queue []*pb.Message
+	wake  chan struct{} // holds at most one signal: the queue is not empty
 }
 
 // push appends a message to the queue. It never blocks.
 func (s *subscriber) push(m *pb.Message) {
+	if m.Id <= s.skip {
+		return
+	}
 	s.mu.Lock()
 	s.queue = append(s.queue, m)
 	s.mu.Unlock()
@@ -92,6 +103,7 @@ type Broker struct {
 	pb.UnimplementedBrokerServer
 	dataDir    string
 	tokensFile string
+	subsFile   string     // subscriber accounts (optional extension, see accounts.go)
 	mu         sync.Mutex // protects topics
 	topics     map[string]*Topic
 
@@ -99,8 +111,11 @@ type Broker struct {
 	// here only when the deliveries are far behind (backpressure).
 	deliver chan MessageRec
 
-	// tokens remembers the last state of the tokens file written to the log.
-	tokens tokenCache
+	// tokens and accounts remember the last state of the tokens file and of the
+	// subscribers file written to the log.
+	tokens   tokenCache
+	accounts tokenCache
+	pos      *posStore // positions of the subscriber accounts
 }
 
 // validTopic: letters, digits, '-' and '_', 1 to 64 characters. A topic name is
@@ -111,12 +126,14 @@ func newTopic(name string) *Topic {
 	return &Topic{Name: name, NextID: 1, Subs: map[*subscriber]struct{}{}}
 }
 
-func NewBroker(dataDir, tokensFile string) *Broker {
+func NewBroker(dataDir, tokensFile, subsFile string) *Broker {
 	b := &Broker{
 		dataDir:    dataDir,
 		tokensFile: tokensFile,
+		subsFile:   subsFile,
 		topics:     map[string]*Topic{},
 		deliver:    make(chan MessageRec, 1024),
+		pos:        newPosStore(dataDir),
 	}
 	os.MkdirAll(dataDir, 0755)
 	b.load()
@@ -159,9 +176,9 @@ func (b *Broker) topic(name string) *Topic {
 	defer b.mu.Unlock()
 	t, ok := b.topics[name]
 	if !ok {
+		// the topic's folder is created when its first message is saved
 		t = newTopic(name)
 		b.topics[name] = t
-		os.MkdirAll(filepath.Join(b.dataDir, name), 0755)
 	}
 	return t
 }
@@ -173,6 +190,9 @@ func (b *Broker) topic(name string) *Topic {
 func (b *Broker) writeSnapshot(t *Topic) error {
 	data, err := json.Marshal(t.Messages)
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(b.dataDir, t.Name), 0755); err != nil {
 		return err
 	}
 	path := filepath.Join(b.dataDir, t.Name, "messages.json")
@@ -211,6 +231,9 @@ func (b *Broker) appendJournal(t *Topic, m MessageRec) error {
 		return err
 	}
 	line = append(line, '\n')
+	if err := os.MkdirAll(filepath.Join(b.dataDir, t.Name), 0755); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(filepath.Join(b.dataDir, t.Name, journalName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
 	if err != nil {
 		return err
@@ -367,6 +390,10 @@ func (b *Broker) Publish(ctx context.Context, req *pb.PublishRequest) (*pb.Publi
 		log.Printf("Publish rejected: invalid topic name %q from %s", req.Topic, client)
 		return nil, status.Error(codes.InvalidArgument, "invalid topic name")
 	}
+	if strings.TrimSpace(req.Body) == "" {
+		log.Printf("Publish rejected topic=%s from %s: message without a body", req.Topic, client)
+		return nil, status.Error(codes.InvalidArgument, "message without a body")
+	}
 
 	t := b.topic(req.Topic)
 	if t.loadErr != nil {
@@ -400,7 +427,7 @@ func (b *Broker) Publish(ctx context.Context, req *pb.PublishRequest) (*pb.Publi
 	b.deliver <- msg // waits here only when the deliveries are far behind
 	t.pubMu.Unlock()
 
-	log.Printf("Publish id=%d topic=%s from %s", msg.ID, msg.Topic, client)
+	log.Printf("Publish id=%d topic=%s publisher=%s from %s: ok", msg.ID, msg.Topic, msg.Sender, client)
 	return &pb.PublishReply{
 		Id: msg.ID, Topic: msg.Topic, Sender: msg.Sender, Body: msg.Body,
 		Time: timestamppb.New(msg.Time),
@@ -413,21 +440,82 @@ func (b *Broker) Subscribe(req *pb.SubscribeRequest, stream grpc.ServerStreaming
 		log.Printf("Subscribe rejected: invalid topic name %q from %s", req.Topic, client)
 		return status.Error(codes.InvalidArgument, "invalid topic name")
 	}
+	if req.AfterId != nil && req.GetAfterId() < 0 {
+		log.Printf("Subscribe rejected: negative after_id %d from %s", req.GetAfterId(), client)
+		return status.Error(codes.InvalidArgument, "after_id must not be negative")
+	}
+	name := req.Client
+	if len(name) > 64 {
+		name = name[:64]
+	}
+	// Optional extension: with a subscriber token in the metadata the broker knows the
+	// subscriber's position, so after_id is not needed. A token that is not valid is refused.
+	account, err := b.accountOf(stream.Context(), req.Topic)
+	if err != nil {
+		log.Printf("Subscribe rejected topic=%s from %s: %v", req.Topic, client, err)
+		return err
+	}
 	t := b.topic(req.Topic)
+	hasAfter, after := req.AfterId != nil, req.GetAfterId()
+	if account != "" {
+		pos, have, err := b.pos.get(account, req.Topic)
+		if err == nil && !have {
+			// first start of the account on this topic: it follows from the newest message
+			// and the broker remembers that, so what is published before its first
+			// acknowledgement is not lost either
+			t.mu.Lock()
+			pos = t.NextID - 1
+			t.mu.Unlock()
+			err = b.pos.set(account, req.Topic, pos, false)
+		}
+		if err != nil {
+			log.Printf("Subscribe failed topic=%s from %s: cannot read or write the position of %s: %v", req.Topic, client, account, err)
+			return status.Error(codes.Internal, "position unavailable")
+		}
+		hasAfter, after = true, pos
+	}
 	s := &subscriber{client: client, wake: make(chan struct{}, 1)}
+
+	// Subscribing and taking the replay happen under one lock, so no message falls
+	// between the replay and the live messages: everything with an id up to head is
+	// in the replay (or is deliberately skipped), everything after it is queued by
+	// the delivery loop because the subscriber is already registered.
 	t.mu.Lock()
+	head := t.NextID - 1
+	var replay []*pb.Message
+	resume := "no"
+	if hasAfter {
+		if after > head {
+			log.Printf("WARN topic=%s: resume point %d is ahead of the newest id %d (the broker data was probably reset); sending everything", req.Topic, after, head)
+			after = 0
+		}
+		i := sort.Search(len(t.Messages), func(i int) bool { return t.Messages[i].ID > after })
+		for _, m := range t.Messages[i:] {
+			replay = append(replay, toProto(m))
+		}
+		resume = fmt.Sprintf("after id %d, %d missed messages", after, len(replay))
+	}
+	s.skip = head
+	s.queue = replay
 	t.Subs[s] = struct{}{}
 	t.mu.Unlock()
-	log.Printf("Subscriber added topic=%s %s", req.Topic, client)
+	log.Printf("Subscriber added topic=%s %s client=%q account=%q resume=%s", req.Topic, client, name, account, resume)
 	defer func() {
 		t.mu.Lock()
 		delete(t.Subs, s)
 		t.mu.Unlock()
-		log.Printf("Subscriber gone topic=%s %s", req.Topic, client)
+		log.Printf("Subscriber gone topic=%s %s client=%q", req.Topic, client, name)
 	}()
 
-	// send the headers now, so the subscriber knows the stream is open before the first message
-	if err := stream.SendHeader(metadata.MD{}); err != nil {
+	// send the headers now, so the subscriber knows the stream is open before the first
+	// message. last-id is the newest id of the topic when the subscription started.
+	hdr := metadata.Pairs("last-id", strconv.FormatInt(head, 10))
+	if account != "" {
+		// where the account continues: the messages after this id come first
+		hdr.Set("account", account)
+		hdr.Set("resume-after", strconv.FormatInt(after, 10))
+	}
+	if err := stream.SendHeader(hdr); err != nil {
 		return err
 	}
 	for {
@@ -447,9 +535,69 @@ func (b *Broker) Subscribe(req *pb.SubscribeRequest, stream grpc.ServerStreaming
 				log.Printf("Subscriber dropped topic=%s %s: send failed: %v", req.Topic, client, err)
 				return err
 			}
-			log.Printf("Delivered id=%d topic=%s to %s", m.Id, m.Topic, client)
+			log.Printf("Delivered id=%d topic=%s to %s: ok", m.Id, m.Topic, client)
 		}
 	}
+}
+
+// accountOf returns the account of the subscriber token in the "authorization" metadata,
+// or "" when the call has none (a plain subscriber). A token that is not good is an error:
+// Unauthenticated for an unknown token, PermissionDenied for a topic the account may not read.
+func (b *Broker) accountOf(ctx context.Context, topic string) (string, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	vals := md.Get("authorization")
+	if len(vals) == 0 || strings.TrimSpace(vals[0]) == "" {
+		return "", nil
+	}
+	tok, ok := bearerToken(vals[0])
+	if !ok {
+		return "", status.Error(codes.Unauthenticated, "malformed token")
+	}
+	account, err := b.authAccount(tok, topic)
+	switch err {
+	case nil:
+		return account, nil
+	case errTopicNotAllowed:
+		return "", status.Error(codes.PermissionDenied, "topic not allowed")
+	}
+	return "", status.Error(codes.Unauthenticated, err.Error())
+}
+
+// Ack: the account has received every message of the topic up to id, so the broker
+// stores id as its position. The position never moves back.
+func (b *Broker) Ack(ctx context.Context, req *pb.AckRequest) (*pb.AckReply, error) {
+	client := peerAddr(ctx)
+	account, err := b.accountOf(ctx, req.Topic)
+	if err == nil && account == "" {
+		err = status.Error(codes.Unauthenticated, "missing token")
+	}
+	if err != nil {
+		log.Printf("Ack rejected topic=%s from %s: %v", req.Topic, client, err)
+		return nil, err
+	}
+	if !validTopic.MatchString(req.Topic) || req.Id < 0 {
+		log.Printf("Ack rejected topic=%q id=%d account=%s from %s: invalid", req.Topic, req.Id, account, client)
+		return nil, status.Error(codes.InvalidArgument, "invalid topic or id")
+	}
+	var newest int64
+	b.mu.Lock()
+	t := b.topics[req.Topic]
+	b.mu.Unlock()
+	if t != nil {
+		t.mu.Lock()
+		newest = t.NextID - 1
+		t.mu.Unlock()
+	}
+	if req.Id > newest {
+		log.Printf("Ack rejected: id=%d, but topic=%s only has ids up to %d (account=%s from %s)", req.Id, req.Topic, newest, account, client)
+		return nil, status.Error(codes.InvalidArgument, "id is higher than the newest message")
+	}
+	if err := b.pos.set(account, req.Topic, req.Id, true); err != nil {
+		log.Printf("Ack failed topic=%s account=%s: %v", req.Topic, account, err)
+		return nil, status.Error(codes.Internal, "could not store the position")
+	}
+	log.Printf("Ack id=%d topic=%s account=%s from %s: ok", req.Id, req.Topic, account, client)
+	return &pb.AckReply{}, nil
 }
 
 func (b *Broker) ListTopics(ctx context.Context, req *pb.ListTopicsRequest) (*pb.ListTopicsReply, error) {
@@ -467,23 +615,36 @@ func (b *Broker) ListTopics(ctx context.Context, req *pb.ListTopicsRequest) (*pb
 }
 
 func main() {
+	// "broker admin ..." edits the tokens and accounts files and ends (see admin.go)
+	if len(os.Args) > 1 && os.Args[1] == "admin" {
+		os.Exit(adminMain(os.Args[2:]))
+	}
 	addr := flag.String("addr", ":5000", "listen address")
 	dataDir := flag.String("data", "broker-data", "data directory")
 	tokens := flag.String("tokens", "tokens.txt", "tokens file")
+	subs := flag.String("subscribers", "subscribers.txt", "subscriber accounts file (optional)")
 	flag.Parse()
 
-	b := NewBroker(*dataDir, *tokens)
+	b := NewBroker(*dataDir, *tokens, *subs)
 	abs, _ := filepath.Abs(*tokens)
 	log.Printf("Tokens file: %s (read on every publish)", abs)
 	lis, err := net.Listen("tcp", *addr)
 	if err != nil {
-		log.Fatalf("listen: %v", err)
+		log.Fatalf("ERROR cannot listen on %s: %v (is another broker already using this port?)", *addr, err)
 	}
 	srv := grpc.NewServer(grpc.KeepaliveParams(keepalive.ServerParameters{
 		Time:    30 * time.Second, // ping a silent client every 30 s
 		Timeout: 10 * time.Second, // close the connection if the ping is not answered
 	}))
 	pb.RegisterBrokerServer(srv, b)
+	// Ctrl+C or a stop signal: say so and leave. Every accepted message is already on disk.
+	go func() {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+		<-sig
+		log.Printf("Broker stopping (signal); every accepted message is already on disk")
+		srv.Stop()
+	}()
 	log.Printf("gRPC broker listening on %s", *addr)
 	if err := srv.Serve(lis); err != nil {
 		log.Fatalf("serve: %v", err)

@@ -3,16 +3,22 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -31,18 +37,28 @@ const maxBody = 1 << 20
 // broker decides that subscriber can no longer receive, and removes it.
 const writeTimeout = 30 * time.Second
 
+// bodyTimeout is how long a publisher may take to send the body of a request.
+const bodyTimeout = 30 * time.Second
+
 // subscriber is one open answer of GET /topics/{topic}/stream. Deliveries are
 // appended to its queue without blocking, so a slow subscriber never holds up
 // the others. Its stream handler writes the queue out in order.
 type subscriber struct {
 	client string
-	mu     sync.Mutex
-	queue  []Message
-	wake   chan struct{} // holds at most one signal: the queue is not empty
+	// skip is the newest id the topic had when this subscriber subscribed. A message
+	// with an id up to skip is not queued by push: it was either sent in the resume
+	// replay already or was published before the subscription.
+	skip  int64
+	mu    sync.Mutex
+	queue []Message
+	wake  chan struct{} // holds at most one signal: the queue is not empty
 }
 
 // push appends a message to the queue. It never blocks.
 func (s *subscriber) push(m Message) {
+	if m.ID <= s.skip {
+		return
+	}
 	s.mu.Lock()
 	s.queue = append(s.queue, m)
 	s.mu.Unlock()
@@ -86,6 +102,7 @@ type Topic struct {
 type Broker struct {
 	dataDir    string
 	tokensFile string
+	subsFile   string     // subscriber accounts (optional extension, see accounts.go)
 	mu         sync.Mutex // protects topics
 	topics     map[string]*Topic
 
@@ -93,8 +110,11 @@ type Broker struct {
 	// here only when the deliveries are far behind (backpressure).
 	deliver chan Message
 
-	// tokens remembers the last state of the tokens file written to the log.
-	tokens tokenCache
+	// tokens and accounts remember the last state of the tokens file and of the
+	// subscribers file written to the log.
+	tokens   tokenCache
+	accounts tokenCache
+	pos      *posStore // positions of the subscriber accounts
 }
 
 // validTopic: letters, digits, '-' and '_', 1 to 64 characters. A topic name is
@@ -105,12 +125,14 @@ func newTopic(name string) *Topic {
 	return &Topic{Name: name, NextID: 1, Subscribers: map[*subscriber]struct{}{}}
 }
 
-func NewBroker(dataDir, tokensFile string) *Broker {
+func NewBroker(dataDir, tokensFile, subsFile string) *Broker {
 	b := &Broker{
 		dataDir:    dataDir,
 		tokensFile: tokensFile,
+		subsFile:   subsFile,
 		topics:     map[string]*Topic{},
 		deliver:    make(chan Message, 1024),
+		pos:        newPosStore(dataDir),
 	}
 	os.MkdirAll(dataDir, 0755)
 	b.load()
@@ -153,9 +175,9 @@ func (b *Broker) topic(name string) *Topic {
 	defer b.mu.Unlock()
 	t, ok := b.topics[name]
 	if !ok {
+		// the topic's folder is created when its first message is saved
 		t = newTopic(name)
 		b.topics[name] = t
-		os.MkdirAll(filepath.Join(b.dataDir, name), 0755)
 	}
 	return t
 }
@@ -167,6 +189,9 @@ func (b *Broker) topic(name string) *Topic {
 func (b *Broker) writeSnapshot(t *Topic) error {
 	data, err := json.Marshal(t.Messages)
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(b.dataDir, t.Name), 0755); err != nil {
 		return err
 	}
 	path := filepath.Join(b.dataDir, t.Name, "messages.json")
@@ -198,6 +223,9 @@ func (b *Broker) appendJournal(t *Topic, m Message) error {
 		return err
 	}
 	line = append(line, '\n')
+	if err := os.MkdirAll(filepath.Join(b.dataDir, t.Name), 0755); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(filepath.Join(b.dataDir, t.Name, journalName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
 	if err != nil {
 		return err
@@ -312,7 +340,13 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimSuffix(r.URL.Path, "/")
 	log.Printf("%s %s from %s", r.Method, path, r.RemoteAddr)
 
-	if r.Method == "GET" && path == "/topics" {
+	isList := path == "/topics"
+	rest := strings.TrimPrefix(path, "/topics/")
+	isPublish := strings.HasPrefix(path, "/topics/") && strings.HasSuffix(rest, "/messages")
+	isStream := strings.HasPrefix(path, "/topics/") && strings.HasSuffix(rest, "/stream")
+	isAck := strings.HasPrefix(path, "/topics/") && strings.HasSuffix(rest, "/ack")
+
+	if r.Method == "GET" && isList {
 		b.mu.Lock()
 		out := make([]map[string]interface{}, 0, len(b.topics))
 		for name, t := range b.topics {
@@ -322,11 +356,11 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		b.mu.Unlock()
 		writeJSON(w, 200, out)
+		log.Printf("200 GET /topics from %s: %d topics", r.RemoteAddr, len(out))
 		return
 	}
 
-	rest := strings.TrimPrefix(path, "/topics/")
-	if r.Method == "POST" && strings.HasPrefix(path, "/topics/") && strings.HasSuffix(rest, "/messages") {
+	if r.Method == "POST" && isPublish {
 		name := strings.TrimSuffix(rest, "/messages")
 		if !validTopic.MatchString(name) {
 			log.Printf("400 invalid topic name %q from %s", name, r.RemoteAddr)
@@ -337,7 +371,7 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method == "GET" && strings.HasPrefix(path, "/topics/") && strings.HasSuffix(rest, "/stream") {
+	if r.Method == "GET" && isStream {
 		name := strings.TrimSuffix(rest, "/stream")
 		if !validTopic.MatchString(name) {
 			log.Printf("400 invalid topic name %q from %s", name, r.RemoteAddr)
@@ -348,6 +382,28 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.Method == "POST" && isAck {
+		name := strings.TrimSuffix(rest, "/ack")
+		if !validTopic.MatchString(name) {
+			log.Printf("400 invalid topic name %q from %s", name, r.RemoteAddr)
+			w.WriteHeader(400)
+			return
+		}
+		b.ack(w, r, name)
+		return
+	}
+
+	if isList || isPublish || isStream || isAck {
+		// the path exists, but not for this method
+		allow := "GET"
+		if isPublish || isAck {
+			allow = "POST"
+		}
+		w.Header().Set("Allow", allow)
+		w.WriteHeader(405)
+		log.Printf("405 %s %s from %s", r.Method, path, r.RemoteAddr)
+		return
+	}
 	log.Printf("404 %s %s from %s", r.Method, path, r.RemoteAddr)
 	http.NotFound(w, r)
 }
@@ -377,14 +433,36 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 	}
 	if !ti.Topics[topicName] {
 		w.WriteHeader(403)
-		log.Printf("Publish forbidden %s topic=%s", r.RemoteAddr, topicName)
+		log.Printf("Publish forbidden %s topic=%s publisher=%s", r.RemoteAddr, topicName, ti.Publisher)
 		return
 	}
 
+	// at most maxBody bytes, and bodyTimeout to send them, so one client cannot hold a
+	// connection and memory without sending a request
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(bodyTimeout))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err == nil {
+		// Only a complete body clears the deadline. After a timeout it stays in the past, so
+		// net/http cannot wait without limit for the rest of this request once the reply is sent.
+		_ = rc.SetReadDeadline(time.Time{})
+	}
 	if err != nil {
-		w.WriteHeader(413)
-		log.Printf("413 body too large or unreadable topic=%s from %s: %v", topicName, r.RemoteAddr, err)
+		var tooBig *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooBig):
+			w.WriteHeader(413)
+			log.Printf("413 body too large topic=%s from %s", topicName, r.RemoteAddr)
+		case os.IsTimeout(err):
+			// Connection: close stops net/http from reading the rest of the body before it
+			// replies (that read has no deadline and would block forever, so the 408 never left).
+			w.Header().Set("Connection", "close")
+			w.WriteHeader(408)
+			log.Printf("408 body not received in time topic=%s from %s", topicName, r.RemoteAddr)
+		default:
+			w.WriteHeader(400)
+			log.Printf("400 body unreadable topic=%s from %s: %v", topicName, r.RemoteAddr, err)
+		}
 		return
 	}
 	// The body must be a JSON object. "null" decodes without error, so check for a map.
@@ -402,6 +480,12 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 	if err := json.Unmarshal(body, &in); err != nil {
 		w.WriteHeader(400)
 		log.Printf("400 malformed message from %s topic=%s: %v", r.RemoteAddr, topicName, err)
+		return
+	}
+
+	if strings.TrimSpace(in.Body) == "" {
+		w.WriteHeader(400)
+		log.Printf("400 message without a body from %s topic=%s", r.RemoteAddr, topicName)
 		return
 	}
 
@@ -437,24 +521,98 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 	t.pubMu.Unlock()
 
 	writeJSON(w, 202, msg)
-	log.Printf("Publish accepted id=%d topic=%s from %s", msg.ID, topicName, r.RemoteAddr)
+	log.Printf("Publish accepted id=%d topic=%s publisher=%s from %s", msg.ID, topicName, msg.Sender, r.RemoteAddr)
 }
 
 func (b *Broker) stream(w http.ResponseWriter, r *http.Request, topicName string) {
+	// Optional ?after=<id>: the id of the last message the subscriber has seen. The
+	// broker then sends the messages with a higher id first. Optional ?client=<name>
+	// is only used in the log.
+	q := r.URL.Query()
+	hasAfter := q.Has("after")
+	var after int64
+	if hasAfter {
+		n, err := strconv.ParseInt(q.Get("after"), 10, 64)
+		if err != nil || n < 0 {
+			log.Printf("400 invalid after=%q topic=%s from %s", q.Get("after"), topicName, r.RemoteAddr)
+			w.WriteHeader(400)
+			return
+		}
+		after = n
+	}
+	name := q.Get("client")
+	if len(name) > 64 {
+		name = name[:64]
+	}
+
+	// Optional extension: with a subscriber token the broker knows the subscriber's
+	// position, so ?after is not needed. A token that is not valid is refused.
+	account := ""
+	if auth := r.Header.Get("Authorization"); auth != "" {
+		var ok bool
+		if account, ok = b.accountOf(w, r, auth, topicName); !ok {
+			return
+		}
+	}
+
 	t := b.topic(topicName)
+	if account != "" {
+		pos, have, err := b.pos.get(account, topicName)
+		if err == nil && !have {
+			// first start of the account on this topic: it follows from the newest message
+			// and the broker remembers that, so what is published before its first
+			// acknowledgement is not lost either
+			t.mu.Lock()
+			pos = t.NextID - 1
+			t.mu.Unlock()
+			err = b.pos.set(account, topicName, pos, false)
+		}
+		if err != nil {
+			log.Printf("500 cannot read or write the position of %s on topic=%s: %v", account, topicName, err)
+			w.WriteHeader(500)
+			return
+		}
+		hasAfter, after = true, pos
+	}
 	s := &subscriber{client: r.RemoteAddr, wake: make(chan struct{}, 1)}
+
+	// Subscribing and taking the replay happen under one lock, so no message falls
+	// between the replay and the live messages: everything with an id up to head is
+	// in the replay (or is deliberately skipped), everything after it is queued by
+	// the delivery loop because the subscriber is already registered.
 	t.mu.Lock()
+	head := t.NextID - 1
+	var replay []Message
+	resume := "no"
+	if hasAfter {
+		if after > head {
+			log.Printf("WARN topic=%s: resume point %d is ahead of the newest id %d (the broker data was probably reset); sending everything", topicName, after, head)
+			after = 0
+		}
+		i := sort.Search(len(t.Messages), func(i int) bool { return t.Messages[i].ID > after })
+		replay = append(replay, t.Messages[i:]...)
+		resume = fmt.Sprintf("after id %d, %d missed messages", after, len(replay))
+	}
+	s.skip = head
+	s.queue = replay
 	t.Subscribers[s] = struct{}{}
 	t.mu.Unlock()
-	log.Printf("Subscriber added topic=%s %s", topicName, r.RemoteAddr)
+	log.Printf("Subscriber added topic=%s %s client=%q account=%q resume=%s", topicName, r.RemoteAddr, name, account, resume)
 	defer func() {
 		t.mu.Lock()
 		delete(t.Subscribers, s)
 		t.mu.Unlock()
-		log.Printf("Subscriber gone topic=%s %s", topicName, r.RemoteAddr)
+		log.Printf("Subscriber gone topic=%s %s client=%q", topicName, r.RemoteAddr, name)
 	}()
 
 	w.Header().Set("Content-Type", "application/x-ndjson")
+	// X-Last-Id is the newest id of the topic when the subscription started.
+	w.Header().Set("X-Last-Id", strconv.FormatInt(head, 10))
+	if account != "" {
+		// where the account continues: the messages after this id come first
+		w.Header().Set("X-Account", account)
+		w.Header().Set("X-Resume-After", strconv.FormatInt(after, 10))
+	}
 	w.WriteHeader(200)
 	rc := http.NewResponseController(w)
 	// send the status and headers now, so the subscriber knows it is subscribed
@@ -484,9 +642,74 @@ func (b *Broker) stream(w http.ResponseWriter, r *http.Request, topicName string
 				log.Printf("Subscriber dropped topic=%s %s: write failed or stalled: %v", topicName, r.RemoteAddr, err)
 				return
 			}
-			log.Printf("Delivered id=%d topic=%s to %s", m.ID, m.Topic, r.RemoteAddr)
+			log.Printf("Delivered id=%d topic=%s to %s: ok", m.ID, m.Topic, r.RemoteAddr)
 		}
 	}
+}
+
+// accountOf checks the subscriber token in an Authorization header for a topic. When it is
+// not good it answers the request (401 or 403) and returns false.
+func (b *Broker) accountOf(w http.ResponseWriter, r *http.Request, auth, topic string) (string, bool) {
+	tok, ok := bearerToken(auth)
+	if !ok {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		w.WriteHeader(401)
+		log.Printf("401 subscriber token missing or malformed topic=%s from %s", topic, r.RemoteAddr)
+		return "", false
+	}
+	account, err := b.authAccount(tok, topic)
+	switch err {
+	case nil:
+		return account, true
+	case errTopicNotAllowed:
+		w.WriteHeader(403)
+		log.Printf("403 account %s may not read topic=%s from %s", account, topic, r.RemoteAddr)
+	default:
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		w.WriteHeader(401)
+		log.Printf("401 subscriber token refused (%v) topic=%s from %s", err, topic, r.RemoteAddr)
+	}
+	return "", false
+}
+
+// ack: POST /topics/{topic}/ack with {"id": N} and a subscriber token. The account has
+// received every message of the topic up to N, so the broker stores N as its position.
+// The position never moves back.
+func (b *Broker) ack(w http.ResponseWriter, r *http.Request, topicName string) {
+	account, ok := b.accountOf(w, r, r.Header.Get("Authorization"), topicName)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	var in struct {
+		ID *int64 `json:"id"`
+	}
+	if err != nil || json.Unmarshal(body, &in) != nil || in.ID == nil || *in.ID < 0 {
+		w.WriteHeader(400)
+		log.Printf("400 bad acknowledgement account=%s topic=%s from %s", account, topicName, r.RemoteAddr)
+		return
+	}
+	var newest int64
+	b.mu.Lock()
+	t := b.topics[topicName]
+	b.mu.Unlock()
+	if t != nil {
+		t.mu.Lock()
+		newest = t.NextID - 1
+		t.mu.Unlock()
+	}
+	if *in.ID > newest {
+		w.WriteHeader(400)
+		log.Printf("400 acknowledgement of id=%d, but topic=%s only has ids up to %d (account=%s from %s)", *in.ID, topicName, newest, account, r.RemoteAddr)
+		return
+	}
+	if err := b.pos.set(account, topicName, *in.ID, true); err != nil {
+		w.WriteHeader(500)
+		log.Printf("500 cannot store the position of %s on topic=%s: %v", account, topicName, err)
+		return
+	}
+	w.WriteHeader(204)
+	log.Printf("Ack id=%d topic=%s account=%s from %s: ok", *in.ID, topicName, account, r.RemoteAddr)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {
@@ -496,13 +719,36 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 }
 
 func main() {
+	// "broker admin ..." edits the tokens and accounts files and ends (see admin.go)
+	if len(os.Args) > 1 && os.Args[1] == "admin" {
+		os.Exit(adminMain(os.Args[2:]))
+	}
 	addr := flag.String("addr", ":8080", "listen address")
 	dataDir := flag.String("data", "broker-data", "data directory")
 	tokens := flag.String("tokens", "tokens.txt", "tokens file")
+	subs := flag.String("subscribers", "subscribers.txt", "subscriber accounts file (optional)")
 	flag.Parse()
-	b := NewBroker(*dataDir, *tokens)
+	b := NewBroker(*dataDir, *tokens, *subs)
 	abs, _ := filepath.Abs(*tokens)
 	log.Printf("Tokens file: %s (read on every publish)", abs)
+	// Listen first, so a busy port ends the program with a clear message.
+	lis, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatalf("ERROR cannot listen on %s: %v (is another broker already using this port?)", *addr, err)
+	}
+	// A client has 10 seconds to send its request headers. There is no overall read or
+	// write timeout on purpose: a subscriber's answer stays open for as long as it listens.
+	srv := &http.Server{Handler: b, ReadHeaderTimeout: 10 * time.Second}
+	// Ctrl+C or a stop signal: say so and leave. Every accepted message is already on disk.
+	go func() {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+		<-sig
+		log.Printf("Broker stopping (signal); every accepted message is already on disk")
+		srv.Close()
+	}()
 	log.Printf("Broker listening on %s", *addr)
-	log.Fatal(http.ListenAndServe(*addr, b))
+	if err := srv.Serve(lis); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatalf("serve: %v", err)
+	}
 }

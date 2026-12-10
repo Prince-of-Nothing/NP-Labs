@@ -12,13 +12,14 @@ class Program
         string broker = args[0].TrimEnd('/');
         string topic = args[1];
         string sender = args[2];
-        string? token = args.Length >= 4 ? args[3] : null;
+        string token = args.Length >= 4 ? args[3] : null;
 
-        var http = new HttpClient();
+        // a publish that gets no answer in 15 seconds is reported instead of waiting for ever
+        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         Console.WriteLine($"Publishing to {broker} topic={topic} as {sender}. Type lines:");
         while (true)
         {
-            string? line = Console.ReadLine();
+            string line = Console.ReadLine();
             if (line == null) break;
             if (line.Trim().Length == 0) continue;
             var payload = new { sender = sender, body = line };

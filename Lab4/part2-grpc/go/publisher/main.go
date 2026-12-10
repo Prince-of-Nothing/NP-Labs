@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -42,12 +43,14 @@ func main() {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		ctx := context.Background()
+		// a publish that gets no answer in 15 seconds is reported instead of waiting for ever
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		req := &pb.PublishRequest{Topic: topic, Sender: sender, Body: line}
 		if token != "" {
 			ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
 		}
 		reply, err := client.Publish(ctx, req)
+		cancel()
 		if err != nil {
 			fmt.Println("RPC error:", err)
 			continue

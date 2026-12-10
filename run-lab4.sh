@@ -18,6 +18,21 @@
 #   ./run-lab4.sh subscribe http http://127.0.0.1:8080 grades
 #   ./run-lab4.sh publish http http://127.0.0.1:8080 grades Phone tok-phone
 #
+# A subscriber can follow several topics, and a named subscriber also receives the
+# messages it missed while it was away:
+#   ./run-lab4.sh subscribe http http://127.0.0.1:8080 grades,news
+#   ./run-lab4.sh subscribe http http://127.0.0.1:8080 grades,news phone
+#
+# Subscriber accounts and administration (optional, beyond the assignment): the broker can
+# keep a subscriber's position, and the brokers' tokens and accounts can be edited while
+# they run. The commands are those of "broker admin" (see RUN-LAB4.md):
+#   ./run-lab4.sh admin http publishers list
+#   ./run-lab4.sh admin http publishers add ana grades,news
+#   ./run-lab4.sh admin http subscribers add alice
+#   ./run-lab4.sh subscribe http http://127.0.0.1:8080 grades - <token of alice>
+#
+# Other commands: check, build (always rebuilds), stop, status, tunnel.
+#
 # On the Windows PC use run-lab4.ps1 instead.
 
 set -u
@@ -29,6 +44,11 @@ HTTP_PORT="${LAB4_HTTP_PORT:-8080}"
 GRPC_PORT="${LAB4_GRPC_PORT:-5000}"
 DEMO_HTTP_PORT="${LAB4_DEMO_HTTP_PORT:-18080}"
 DEMO_GRPC_PORT="${LAB4_DEMO_GRPC_PORT:-15000}"
+# The tokens file of the "broker" command. Default: <work dir>/<proto>-broker/tokens.txt.
+# The runner creates it only when it is missing and never overwrites it.
+TOKENS="${LAB4_TOKENS:-}"
+
+BIN_NAMES="http-broker http-publisher http-subscriber grpc-broker grpc-publisher grpc-subscriber"
 
 if [ -t 1 ]; then
   C_RESET=$'\033[0m'; C_OK=$'\033[32m'; C_BAD=$'\033[31m'; C_INFO=$'\033[36m'; C_DIM=$'\033[2m'
@@ -59,43 +79,88 @@ need_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
 }
 
-ensure_bins() {
-  local missing=0
-  for p in http-broker http-publisher http-subscriber grpc-broker grpc-publisher grpc-subscriber; do
-    [ -x "$BIN/lab4-$p" ] || missing=1
+# ---------------------------------------------------------------- binaries
+
+bins_missing() {
+  local p
+  for p in $BIN_NAMES; do
+    [ -x "$BIN/lab4-$p" ] || return 0
   done
-  if [ "$missing" -eq 0 ]; then
+  return 1
+}
+
+# True when a Go source file is newer than one of the binaries, so the binaries
+# no longer match the code. Only checked when Go is installed (the phone may only
+# have the prebuilt binaries).
+bins_stale() {
+  command -v go >/dev/null 2>&1 || return 1
+  [ -d "$REPO/Lab4/part1-http/go" ] && [ -d "$REPO/Lab4/part2-grpc/go" ] || return 1
+  local p newer
+  for p in $BIN_NAMES; do
+    [ -x "$BIN/lab4-$p" ] || continue
+    newer=$(find "$REPO/Lab4/part1-http/go" "$REPO/Lab4/part2-grpc/go" -name '*.go' -newer "$BIN/lab4-$p" -print -quit 2>/dev/null)
+    [ -n "$newer" ] && return 0
+  done
+  return 1
+}
+
+# ensure_bins builds the binaries when they are missing or older than the Go
+# sources. "ensure_bins force" always rebuilds (the build command).
+ensure_bins() {
+  local force="${1:-}"
+  chmod +x "$BIN"/lab4-* 2>/dev/null || true   # binaries copied from another machine may lose the x bit
+  if [ "$force" != force ] && ! bins_missing && ! bins_stale; then
     return 0
   fi
-  info "Lab 4 binaries not found in $BIN; building them with Go..."
+  if [ "$force" = force ]; then
+    info "Building the Lab 4 binaries with Go..."
+  elif bins_missing; then
+    info "Lab 4 binaries not found in $BIN; building them with Go..."
+  else
+    info "The Go sources are newer than the binaries in $BIN; rebuilding..."
+  fi
   need_cmd go
   mkdir -p "$BIN"
   (
     cd "$REPO/Lab4/part1-http/go" || exit 1
-    CGO_ENABLED=0 go build -o "$BIN/lab4-http-broker" ./broker
-    CGO_ENABLED=0 go build -o "$BIN/lab4-http-publisher" ./publisher
-    CGO_ENABLED=0 go build -o "$BIN/lab4-http-subscriber" ./subscriber
+    CGO_ENABLED=0 go build -o "$BIN/lab4-http-broker" ./broker || exit 1
+    CGO_ENABLED=0 go build -o "$BIN/lab4-http-publisher" ./publisher || exit 1
+    CGO_ENABLED=0 go build -o "$BIN/lab4-http-subscriber" ./subscriber || exit 1
     cd "$REPO/Lab4/part2-grpc/go" || exit 1
-    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-broker" ./broker
-    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-publisher" ./publisher
-    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-subscriber" ./subscriber
+    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-broker" ./broker || exit 1
+    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-publisher" ./publisher || exit 1
+    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-subscriber" ./subscriber || exit 1
   ) || die "Go build failed"
   chmod +x "$BIN"/lab4-*
 }
 
+# ---------------------------------------------------------------- tokens
+
+# Creates the tokens file only when it is missing. An existing file is never
+# touched, so what you edit stays. The brokers read it again on every publish.
 write_tokens() {
-  local dir="$1"
-  mkdir -p "$dir"
-  cat > "$dir/tokens.txt" <<'EOF'
-tok-teacher teacher grades,news
+  local file="$1"
+  [ -e "$file" ] && return 0
+  mkdir -p "$(dirname "$file")"
+  cat > "$file" <<'EOF'
+tok-teacher teacher grades,news,sports,alerts
 tok-phone phone grades
 tok-cs cs csharpcheck
 EOF
 }
 
+# ---------------------------------------------------------------- helpers
+
 stop_pid() {
   local pid="${1:-}"
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  [ -n "$pid" ] && wait "$pid" 2>/dev/null || true
+}
+
+# kill -9: the process gets no chance to save anything on the way out.
+crash_pid() {
+  local pid="${1:-}"
+  [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null || true
   [ -n "$pid" ] && wait "$pid" 2>/dev/null || true
 }
 
@@ -111,25 +176,29 @@ stop_lab_processes() {
   fi
 }
 
-json_count() {
-  python3 - "$1" <<'PY'
-import json, sys
+# topic_stat <dir> <topic> prints "<count> <last id>" for the messages saved on
+# disk. The broker keeps the newest messages in messages.journal (one JSON line per
+# message, flushed at every publish) and folds them into messages.json every 100
+# messages, so both files are read. A last line cut short by a crash is ignored.
+topic_stat() {
+  python3 - "$1/data/$2" <<'PY'
+import json, os, sys
+d = sys.argv[1]
+ids = set()
 try:
-    d = json.load(open(sys.argv[1]))
-    print(len(d))
+    for m in json.load(open(os.path.join(d, "messages.json"), encoding="utf-8")):
+        ids.add(m["id"])
 except Exception:
-    print(0)
-PY
-}
-
-json_last_id() {
-  python3 - "$1" <<'PY'
-import json, sys
+    pass
 try:
-    d = json.load(open(sys.argv[1]))
-    print(d[-1]["id"] if d else 0)
+    for line in open(os.path.join(d, "messages.journal"), encoding="utf-8"):
+        try:
+            ids.add(json.loads(line)["id"])
+        except Exception:
+            pass
 except Exception:
-    print(0)
+    pass
+print(len(ids), max(ids) if ids else 0)
 PY
 }
 
@@ -146,6 +215,16 @@ assert_contains() {
   esac
 }
 
+# wait_log <file> <text> [seconds]: wait until the file contains the text.
+wait_log() {
+  local file="$1" text="$2" n=$(( ${3:-5} * 10 )) i
+  for i in $(seq 1 "$n"); do
+    grep -qF -- "$text" "$file" 2>/dev/null && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
 wait_http() {
   local port="$1" i
   for i in $(seq 1 60); do
@@ -153,6 +232,11 @@ wait_http() {
     sleep 0.1
   done
   die "HTTP broker did not start on port $port"
+}
+
+# client_addr <proto> <port>: the address the clients use on this machine.
+client_addr() {
+  if [ "$1" = http ]; then printf 'http://127.0.0.1:%s' "$2"; else printf '127.0.0.1:%s' "$2"; fi
 }
 
 http_post() {
@@ -163,172 +247,217 @@ http_post() {
   curl "${args[@]}" "http://127.0.0.1:$port/topics/$topic/messages" 2>/dev/null || true
 }
 
-start_http_broker() {
-  local dir="$1" port="$2" log="$3"
-  "$BIN/lab4-http-broker" -addr "127.0.0.1:$port" -data "$dir/data" -tokens "$dir/tokens.txt" \
-    >"$log" 2>&1 &
-  BROKER_PID=$!
-  PIDS+=("$BROKER_PID")
+# publish_one <proto> <port> <topic> <token> <body>: one message. Prints the HTTP
+# status (HTTP) or the publisher's output (gRPC).
+publish_one() {
+  local proto="$1" port="$2" topic="$3" token="$4" body="$5"
+  if [ "$proto" = http ]; then
+    http_post "$port" "$topic" "$token" "{\"sender\":\"x\",\"body\":\"$body\"}"
+  elif [ -n "$token" ]; then
+    printf '%s\n' "$body" | "$BIN/lab4-grpc-publisher" "127.0.0.1:$port" "$topic" Phone "$token" 2>&1 || true
+  else
+    printf '%s\n' "$body" | "$BIN/lab4-grpc-publisher" "127.0.0.1:$port" "$topic" Phone 2>&1 || true
+  fi
 }
 
-start_http_subscriber() {
-  local dir="$1" port="$2" log="$3"
-  "$BIN/lab4-http-subscriber" "http://127.0.0.1:$port" grades >"$log" 2>&1 &
+# accepted <proto> <result of publish_one>: true when the broker accepted the message.
+accepted() {
+  if [ "$1" = http ]; then [ "$2" = 202 ]; else case "$2" in *"Published id="*) true ;; *) false ;; esac; fi
+}
+
+# start_broker <proto> <dir> <port> <log>: sets BROKER_PID.
+start_broker() {
+  local proto="$1" dir="$2" port="$3" log="$4"
+  "$BIN/lab4-$proto-broker" -addr "127.0.0.1:$port" -data "$dir/data" -tokens "$dir/tokens.txt" \
+    -subscribers "$dir/subscribers.txt" >"$log" 2>&1 &
+  BROKER_PID=$!
+  PIDS+=("$BROKER_PID")
+  if [ "$proto" = http ]; then wait_http "$port"; else sleep 1; fi
+}
+
+# start_sub <proto> <dir> <port> <log> <topics> [name]: sets SUB_PID. It runs in
+# <dir>, where a named subscriber keeps its subscriber-<name>.state file.
+start_sub() {
+  local proto="$1" dir="$2" port="$3" log="$4" topics="$5" name="${6:-}" token="${7:-}"
+  local args=("$(client_addr "$proto" "$port")" "$topics")
+  if [ -n "$token" ]; then args+=("${name:--}" "$token"); elif [ -n "$name" ]; then args+=("$name"); fi
+  ( cd "$dir" && exec "$BIN/lab4-$proto-subscriber" "${args[@]}" ) >"$log" 2>&1 &
   SUB_PID=$!
   PIDS+=("$SUB_PID")
 }
 
-start_grpc_broker() {
-  local dir="$1" port="$2" log="$3"
-  "$BIN/lab4-grpc-broker" -addr "127.0.0.1:$port" -data "$dir/data" -tokens "$dir/tokens.txt" \
-    >"$log" 2>&1 &
-  BROKER_PID=$!
-  PIDS+=("$BROKER_PID")
-}
+# ---------------------------------------------------------------- the demo
 
-start_grpc_subscriber() {
-  local dir="$1" port="$2" log="$3"
-  "$BIN/lab4-grpc-subscriber" "127.0.0.1:$port" grades >"$log" 2>&1 &
-  SUB_PID=$!
-  PIDS+=("$SUB_PID")
-}
-
-demo_http() {
-  local dir="$WORK/http-demo-$(date +%H%M%S)"
-  local port="$DEMO_HTTP_PORT"
+demo() {
+  local proto="$1" label port dir
+  if [ "$proto" = http ]; then label=HTTP; port="$DEMO_HTTP_PORT"; else label=gRPC; port="$DEMO_GRPC_PORT"; fi
+  need_cmd python3
+  [ "$proto" = http ] && need_cmd curl
+  dir="$WORK/$proto-demo-$(date +%H%M%S)"
   mkdir -p "$dir"
-  write_tokens "$dir"
-  info "=== HTTP demo on port $port ==="
+  write_tokens "$dir/tokens.txt"
+  local addr
+  addr="$(client_addr "$proto" "$port")"
+  info "=== $label demo on port $port ==="
   info "work dir: $dir"
 
-  start_http_broker "$dir" "$port" "$dir/broker.log"
-  wait_http "$port"
-  start_http_subscriber "$dir" "$port" "$dir/sub1.log"
+  start_broker "$proto" "$dir" "$port" "$dir/broker.log"
+  start_sub "$proto" "$dir" "$port" "$dir/sub1.log" grades
   sleep 1
 
+  # Task 1: publish and deliver
   {
-    echo "hello from the HTTP publisher 1"
-    echo "hello from the HTTP publisher 2"
-    echo "hello from the HTTP publisher 3"
-  } | "$BIN/lab4-http-publisher" "http://127.0.0.1:$port" grades Phone tok-phone \
-      >"$dir/pub1.log" 2>&1
+    echo "hello from the $label publisher 1"
+    echo "hello from the $label publisher 2"
+    echo "hello from the $label publisher 3"
+  } | "$BIN/lab4-$proto-publisher" "$addr" grades Phone tok-phone >"$dir/pub1.log" 2>&1
   sleep 1
-
   local sub_count
   sub_count=$(grep -c '^\[' "$dir/sub1.log" 2>/dev/null || true)
-  assert_eq "$sub_count" "3" "HTTP Task 1: subscriber received 3 messages"
+  assert_eq "$sub_count" "3" "$label Task 1: subscriber received 3 messages"
 
+  # Task 3: strangers
   local no badtok wrong valid
-  no=$(http_post "$port" grades "" '{"sender":"x","body":"no token"}')
-  badtok=$(http_post "$port" grades "tok-bogus" '{"sender":"x","body":"bad token"}')
-  wrong=$(http_post "$port" news "tok-phone" '{"sender":"x","body":"wrong topic"}')
-  valid=$(http_post "$port" grades "tok-phone" '{"sender":"x","body":"valid"}')
-  assert_eq "$no" "401" "HTTP Task 3: no token"
-  assert_eq "$badtok" "401" "HTTP Task 3: unknown token"
-  assert_eq "$wrong" "403" "HTTP Task 3: wrong topic"
-  assert_eq "$valid" "202" "HTTP Task 3: allowed token"
-
+  no=$(publish_one "$proto" "$port" grades "" "no token")
+  badtok=$(publish_one "$proto" "$port" grades tok-bogus "bad token")
+  wrong=$(publish_one "$proto" "$port" news tok-phone "wrong topic")
+  valid=$(publish_one "$proto" "$port" grades tok-phone "valid")
+  if [ "$proto" = http ]; then
+    assert_eq "$no" "401" "$label Task 3: no token"
+    assert_eq "$badtok" "401" "$label Task 3: unknown token"
+    assert_eq "$wrong" "403" "$label Task 3: wrong topic"
+    assert_eq "$valid" "202" "$label Task 3: allowed token"
+  else
+    assert_contains "$no" "Unauthenticated" "$label Task 3: no token"
+    assert_contains "$badtok" "Unauthenticated" "$label Task 3: unknown token"
+    assert_contains "$wrong" "PermissionDenied" "$label Task 3: wrong topic"
+    assert_contains "$valid" "Published id=4" "$label Task 3: allowed token"
+  fi
+  sleep 1
   stop_pid "$SUB_PID"
-  local before_count
-  before_count=$(json_count "$dir/data/grades/messages.json")
-  assert_eq "$before_count" "4" "HTTP Task 2: 4 messages persisted before restart"
 
-  stop_pid "$BROKER_PID"
-  start_http_broker "$dir" "$port" "$dir/broker-restart.log"
-  wait_http "$port"
-  start_http_subscriber "$dir" "$port" "$dir/sub2.log"
+  # tokens.txt is read on every publish: an edit applies at once, without a restart
+  local live1 live2 live3
+  live1=$(publish_one "$proto" "$port" news tok-live "live 1")
+  echo "tok-live live news" >> "$dir/tokens.txt"
+  live2=$(publish_one "$proto" "$port" news tok-live "live 2")
+  grep -v '^tok-live ' "$dir/tokens.txt" > "$dir/tokens.tmp" && mv "$dir/tokens.tmp" "$dir/tokens.txt"
+  live3=$(publish_one "$proto" "$port" news tok-live "live 3")
+  if accepted "$proto" "$live1"; then bad "$label tokens.txt: unknown token before the edit (was accepted)"; else ok "$label tokens.txt: token not in the file is refused"; fi
+  if accepted "$proto" "$live2"; then ok "$label tokens.txt: token added to the file works at once, no restart"; else bad "$label tokens.txt: added token still refused"; fi
+  if accepted "$proto" "$live3"; then bad "$label tokens.txt: removed token still works"; else ok "$label tokens.txt: token removed from the file is refused at once"; fi
+
+  # one subscriber, several topics
+  start_sub "$proto" "$dir" "$port" "$dir/subm.log" news,sports
   sleep 1
-  echo "after restart" | "$BIN/lab4-http-publisher" "http://127.0.0.1:$port" grades Phone tok-phone \
-      >"$dir/pub2.log" 2>&1
+  publish_one "$proto" "$port" news tok-teacher "multi-news" >/dev/null
+  publish_one "$proto" "$port" sports tok-teacher "multi-sports" >/dev/null
   sleep 1
-  local after_count last_id
-  after_count=$(json_count "$dir/data/grades/messages.json")
-  last_id=$(json_last_id "$dir/data/grades/messages.json")
-  assert_eq "$after_count" "5" "HTTP Task 2: 5 messages persisted after restart"
-  assert_eq "$last_id" "5" "HTTP Task 2: next id is 5"
+  stop_pid "$SUB_PID"
+  local subm
+  subm=$(cat "$dir/subm.log")
+  assert_contains "$subm" "[news] teacher: multi-news" "$label several topics: one subscriber got the news message"
+  assert_contains "$subm" "[sports] teacher: multi-sports" "$label several topics: the same subscriber got the sports message"
+
+  # an account (extension beyond the assignment): the broker keeps the position, so a session
+  # without a state file also catches up. The admin command creates the account.
+  local adm=("$BIN/lab4-$proto-broker" admin -tokens "$dir/tokens.txt" -subscribers "$dir/subscribers.txt" -data "$dir/data")
+  "${adm[@]}" subscribers add demo sports sub-demo-token-0001 >"$dir/admin.log" 2>&1
+  assert_contains "$("${adm[@]}" subscribers list 2>&1)" "demo" "$label accounts: the admin command created the account"
+  start_sub "$proto" "$dir" "$port" "$dir/acc1.log" sports - sub-demo-token-0001
+  wait_log "$dir/acc1.log" "resuming" 5 || true
+  stop_pid "$SUB_PID"
+  publish_one "$proto" "$port" sports tok-teacher "account 1 (session away)" >/dev/null
+  publish_one "$proto" "$port" sports tok-teacher "account 2 (session away)" >/dev/null
+  start_sub "$proto" "$dir" "$port" "$dir/acc2.log" sports - sub-demo-token-0001
+  wait_log "$dir/acc2.log" "account 2" 5 || true
+  sleep 1
+  stop_pid "$SUB_PID"
+  local acc2
+  acc2=$(cat "$dir/acc2.log")
+  assert_contains "$acc2" "account 1 (session away)" "$label accounts: missed message 1 delivered to the account"
+  assert_contains "$acc2" "account 2 (session away)" "$label accounts: missed message 2 delivered to the account"
+  start_sub "$proto" "$dir" "$port" "$dir/acc3.log" sports - sub-demo-token-0001
+  wait_log "$dir/acc3.log" "resuming" 5 || true
+  sleep 1
+  stop_pid "$SUB_PID"
+  assert_contains "$(cat "$dir/acc3.log")" "0 missed" "$label accounts: acknowledged messages are not sent again"
+  start_sub "$proto" "$dir" "$port" "$dir/acc4.log" sports - sub-not-an-account
+  sleep 1
+  stop_pid "$SUB_PID"
+  if [ "$proto" = http ]; then
+    assert_contains "$(cat "$dir/acc4.log")" "401" "$label accounts: an unknown account token is refused"
+  else
+    assert_contains "$(cat "$dir/acc4.log")" "Unauthenticated" "$label accounts: an unknown account token is refused"
+  fi
+
+  # a named subscriber receives what was published while it was away
+  start_sub "$proto" "$dir" "$port" "$dir/tab1.log" alerts tab
+  wait_log "$dir/tab1.log" "First start" 5 || true
+  stop_pid "$SUB_PID"
+  publish_one "$proto" "$port" alerts tok-teacher "alert 1 (subscriber away)" >/dev/null
+  publish_one "$proto" "$port" alerts tok-teacher "alert 2 (subscriber away)" >/dev/null
+  start_sub "$proto" "$dir" "$port" "$dir/tab2.log" alerts tab
+  wait_log "$dir/tab2.log" "alert 2" 5 || true
+  stop_pid "$SUB_PID"
+  local tab2
+  tab2=$(cat "$dir/tab2.log")
+  assert_contains "$tab2" "alert 1 (subscriber away)" "$label resume: missed message 1 delivered after the subscriber came back"
+  assert_contains "$tab2" "alert 2 (subscriber away)" "$label resume: missed message 2 delivered after the subscriber came back"
+  # no name, no replay: an unnamed subscriber starts with new messages only
+  start_sub "$proto" "$dir" "$port" "$dir/plain.log" alerts
+  sleep 1
+  stop_pid "$SUB_PID"
+  assert_eq "$(grep -c '^\[' "$dir/plain.log" 2>/dev/null || true)" "0" "$label resume: an unnamed subscriber gets no old messages"
+  # one more message while the named subscriber is away, then the broker crashes
+  publish_one "$proto" "$port" alerts tok-teacher "alert 3 (broker restarts)" >/dev/null
+
+  # Task 2: persistence. kill -9 gives the broker no chance to save on exit.
+  local count last
+  read -r count last <<<"$(topic_stat "$dir" grades)"
+  assert_eq "$count" "4" "$label Task 2: 4 messages saved on disk before the crash"
+  info "Crashing the broker with kill -9 ..."
+  crash_pid "$BROKER_PID"
+  start_broker "$proto" "$dir" "$port" "$dir/broker-restart.log"
+  start_sub "$proto" "$dir" "$port" "$dir/sub2.log" grades
+  sleep 1
+  echo "after restart" | "$BIN/lab4-$proto-publisher" "$addr" grades Phone tok-phone >"$dir/pub2.log" 2>&1
+  sleep 1
+  read -r count last <<<"$(topic_stat "$dir" grades)"
+  assert_eq "$count" "5" "$label Task 2: 5 messages saved after the restart"
+  assert_eq "$last" "5" "$label Task 2: next id is 5"
+  stop_pid "$SUB_PID"
+
+  # the named subscriber comes back after the broker restart and still gets alert 3
+  start_sub "$proto" "$dir" "$port" "$dir/tab3.log" alerts tab
+  wait_log "$dir/tab3.log" "alert 3" 5 || true
+  stop_pid "$SUB_PID"
+  assert_contains "$(cat "$dir/tab3.log")" "alert 3 (broker restarts)" "$label resume: a message published before the crash reaches the subscriber after the restart"
 
   say ""
   info "--- subscriber (before restart) ---"; cat "$dir/sub1.log"
   info "--- publisher ---"; cat "$dir/pub1.log"
+  info "--- one subscriber, topics news and sports ---"; cat "$dir/subm.log"
+  info "--- subscriber account 'demo', back after being away ---"; cat "$dir/acc2.log"
+  info "--- named subscriber 'tab', back after being away ---"; cat "$dir/tab2.log"
   info "--- subscriber (after restart) ---"; cat "$dir/sub2.log"
+  info "--- named subscriber 'tab', back after the broker restart ---"; cat "$dir/tab3.log"
   info "--- auth ---"
-  say "no-token=$no bad-token=$badtok wrong-topic=$wrong allowed=$valid"
+  if [ "$proto" = http ]; then
+    say "no-token=$no bad-token=$badtok wrong-topic=$wrong allowed=$valid"
+  else
+    say "no-token: $(echo "$no" | tail -1)"
+    say "bad-token: $(echo "$badtok" | tail -1)"
+    say "wrong-topic: $(echo "$wrong" | tail -1)"
+    say "allowed: $(echo "$valid" | tail -1)"
+  fi
   info "logs: $dir"
 
-  stop_pid "$SUB_PID"
   stop_pid "$BROKER_PID"
-  [ "$FAILS" -eq 0 ] && info "HTTP demo finished: all checks passed." || info "HTTP demo finished with failures."
+  if [ "$FAILS" -eq 0 ]; then info "$label demo finished: all checks passed."; else info "$label demo finished with failures."; fi
 }
 
-demo_grpc() {
-  local dir="$WORK/grpc-demo-$(date +%H%M%S)"
-  local port="$DEMO_GRPC_PORT"
-  mkdir -p "$dir"
-  write_tokens "$dir"
-  info "=== gRPC demo on port $port ==="
-  info "work dir: $dir"
-
-  start_grpc_broker "$dir" "$port" "$dir/broker.log"
-  sleep 1
-  start_grpc_subscriber "$dir" "$port" "$dir/sub1.log"
-  sleep 1
-
-  {
-    echo "hello from the gRPC publisher 1"
-    echo "hello from the gRPC publisher 2"
-    echo "hello from the gRPC publisher 3"
-  } | "$BIN/lab4-grpc-publisher" "127.0.0.1:$port" grades Phone tok-phone \
-      >"$dir/pub1.log" 2>&1
-  sleep 1
-
-  local sub_count
-  sub_count=$(grep -c '^\[' "$dir/sub1.log" 2>/dev/null || true)
-  assert_eq "$sub_count" "3" "gRPC Task 1: subscriber received 3 messages"
-
-  local no badtok wrong valid
-  no=$(printf 'x\n' | "$BIN/lab4-grpc-publisher" "127.0.0.1:$port" grades Phone 2>&1 || true)
-  badtok=$(printf 'x\n' | "$BIN/lab4-grpc-publisher" "127.0.0.1:$port" grades Phone tok-bogus 2>&1 || true)
-  wrong=$(printf 'x\n' | "$BIN/lab4-grpc-publisher" "127.0.0.1:$port" news Phone tok-phone 2>&1 || true)
-  valid=$(printf 'valid\n' | "$BIN/lab4-grpc-publisher" "127.0.0.1:$port" grades Phone tok-phone 2>&1 || true)
-  assert_contains "$no" "Unauthenticated" "gRPC Task 3: no token"
-  assert_contains "$badtok" "Unauthenticated" "gRPC Task 3: unknown token"
-  assert_contains "$wrong" "PermissionDenied" "gRPC Task 3: wrong topic"
-  assert_contains "$valid" "Published id=4" "gRPC Task 3: allowed token"
-
-  stop_pid "$SUB_PID"
-  local before_count
-  before_count=$(json_count "$dir/data/grades/messages.json")
-  assert_eq "$before_count" "4" "gRPC Task 2: 4 messages persisted before restart"
-
-  stop_pid "$BROKER_PID"
-  start_grpc_broker "$dir" "$port" "$dir/broker-restart.log"
-  sleep 1
-  start_grpc_subscriber "$dir" "$port" "$dir/sub2.log"
-  sleep 1
-  echo "after restart" | "$BIN/lab4-grpc-publisher" "127.0.0.1:$port" grades Phone tok-phone \
-      >"$dir/pub2.log" 2>&1
-  sleep 1
-  local after_count last_id
-  after_count=$(json_count "$dir/data/grades/messages.json")
-  last_id=$(json_last_id "$dir/data/grades/messages.json")
-  assert_eq "$after_count" "5" "gRPC Task 2: 5 messages persisted after restart"
-  assert_eq "$last_id" "5" "gRPC Task 2: next id is 5"
-
-  say ""
-  info "--- subscriber (before restart) ---"; cat "$dir/sub1.log"
-  info "--- publisher ---"; cat "$dir/pub1.log"
-  info "--- subscriber (after restart) ---"; cat "$dir/sub2.log"
-  info "--- auth ---"
-  say "no-token: $(echo "$no" | tail -1)"
-  say "bad-token: $(echo "$badtok" | tail -1)"
-  say "wrong-topic: $(echo "$wrong" | tail -1)"
-  say "allowed: $(echo "$valid" | tail -1)"
-  info "logs: $dir"
-
-  stop_pid "$SUB_PID"
-  stop_pid "$BROKER_PID"
-  [ "$FAILS" -eq 0 ] && info "gRPC demo finished: all checks passed." || info "gRPC demo finished with failures."
-}
+# ---------------------------------------------------------------- commands
 
 cmd_check() {
   say "repo:       $REPO"
@@ -342,19 +471,20 @@ cmd_check() {
   say "python3:    $(python3 --version 2>/dev/null || echo 'not installed')"
   say "ssh:        $(ssh -V 2>&1 | head -1 || echo 'not installed')"
   say ""
-  local missing=0
-  for p in http-broker http-publisher http-subscriber grpc-broker grpc-publisher grpc-subscriber; do
+  local missing=0 p
+  for p in $BIN_NAMES; do
     if [ -x "$BIN/lab4-$p" ]; then say "  ok  $BIN/lab4-$p"; else say "  MISSING  $BIN/lab4-$p"; missing=1; fi
   done
   if [ "$missing" -eq 0 ]; then
     ok "All six Lab 4 binaries are present."
+    if bins_stale; then say "  The Go sources are newer than the binaries: they are rebuilt on the next run ($0 build does it now)."; fi
   else
     bad "Some binaries are missing; run: $0 build"
   fi
 }
 
 cmd_build() {
-  ensure_bins
+  ensure_bins force
   ok "Lab 4 binaries built in $BIN"
 }
 
@@ -364,33 +494,66 @@ cmd_broker() {
   if [ "$proto" = "grpc" ]; then default_addr="0.0.0.0:$GRPC_PORT"; else default_addr="0.0.0.0:$HTTP_PORT"; fi
   local addr="${2:-$default_addr}"
   local dir="${3:-$WORK/$proto-broker}"
+  local tokens="${TOKENS:-$dir/tokens.txt}"
   ensure_bins
-  write_tokens "$dir"
   mkdir -p "$dir"
+  write_tokens "$tokens"
   say "Broker: $proto on $addr"
   say "Data:   $dir/data"
-  say "Tokens: $dir/tokens.txt"
+  say "Tokens: $tokens (read on every publish: edit it while the broker runs)"
+  say "Accounts: $dir/subscribers.txt (optional, read on every subscribe; see: $0 admin $proto)"
   say "Local clients: http://127.0.0.1:${addr##*:} (HTTP) or 127.0.0.1:${addr##*:} (gRPC)"
   say "Press Ctrl+C to stop."
   if [ "$proto" = "http" ]; then
-    exec "$BIN/lab4-http-broker" -addr "$addr" -data "$dir/data" -tokens "$dir/tokens.txt"
+    exec "$BIN/lab4-http-broker" -addr "$addr" -data "$dir/data" -tokens "$tokens" -subscribers "$dir/subscribers.txt"
   else
-    exec "$BIN/lab4-grpc-broker" -addr "$addr" -data "$dir/data" -tokens "$dir/tokens.txt"
+    exec "$BIN/lab4-grpc-broker" -addr "$addr" -data "$dir/data" -tokens "$tokens" -subscribers "$dir/subscribers.txt"
   fi
 }
 
+# admin <http|grpc> <group> <command> [arguments]: lists, adds and removes the tokens
+# (publishers) and accounts (subscribers) of the broker started with "broker", and more.
+# It edits the same files the broker reads, so it works while the broker runs.
+cmd_admin() {
+  local proto="${1:-}"
+  case "$proto" in
+    http|grpc) shift ;;
+    *) die "usage: $0 admin <http|grpc> <group> <command> [arguments]   (for example: $0 admin http publishers list)" ;;
+  esac
+  local dir="$WORK/$proto-broker"
+  local tokens="${TOKENS:-$dir/tokens.txt}"
+  ensure_bins
+  mkdir -p "$dir"
+  write_tokens "$tokens"
+  exec "$BIN/lab4-$proto-broker" admin -tokens "$tokens" -subscribers "$dir/subscribers.txt" -data "$dir/data" "$@"
+}
+
+# subscribe <http|grpc> <broker-url> [topic[,topic...]] [name] [token]
 cmd_subscribe() {
   local proto="${1:-http}"
   local url="${2:-}"
-  local topic="${3:-grades}"
-  [ -n "$url" ] || die "usage: $0 subscribe <http|grpc> <broker-url> [topic]"
+  local topics="${3:-grades}"
+  local name="${4:-}"
+  local token="${5:-}"
+  [ -n "$url" ] || die "usage: $0 subscribe <http|grpc> <broker-url> [topic[,topic...]] [name] [token]"
   ensure_bins
+  local args=()
+  if [ -n "$token" ]; then
+    # a subscriber account: the broker keeps the position, so no state file is used
+    args+=("${name:--}" "$token")
+    say "Subscriber account: the broker remembers the last message you acknowledged on each topic,"
+    say "and the next start with the same token also receives what was published meanwhile."
+  elif [ -n "$name" ]; then
+    args+=("$name")
+    say "Named subscriber '$name': the last message of each topic is kept in ./subscriber-$name.state,"
+    say "and the next start with the same name also receives what was published meanwhile."
+  fi
   if [ "$proto" = "http" ]; then
     case "$url" in http://*|https://*) ;; *) url="http://$url" ;; esac
-    exec "$BIN/lab4-http-subscriber" "$url" "$topic"
+    exec "$BIN/lab4-http-subscriber" "$url" "$topics" ${args[@]+"${args[@]}"}
   else
     url="${url#http://}"; url="${url#https://}"
-    exec "$BIN/lab4-grpc-subscriber" "$url" "$topic"
+    exec "$BIN/lab4-grpc-subscriber" "$url" "$topics" ${args[@]+"${args[@]}"}
   fi
 }
 
@@ -439,12 +602,12 @@ menu() {
   while true; do
     say ""
     info "Lab 4 — Message Broker manual runner"
-    say "  1) Guided HTTP demo (all three tasks)"
-    say "  2) Guided gRPC demo (all three tasks)"
+    say "  1) Guided HTTP demo (all tasks, several topics, resume)"
+    say "  2) Guided gRPC demo (all tasks, several topics, resume)"
     say "  3) Guided both demos"
     say "  4) Start HTTP broker (foreground)"
     say "  5) Start gRPC broker (foreground)"
-    say "  6) Start a subscriber"
+    say "  6) Start a subscriber (one or more topics, optional name or account token)"
     say "  7) Start a publisher"
     say "  8) Check setup"
     say "  9) Stop Lab 4 processes"
@@ -454,17 +617,19 @@ menu() {
     printf 'Choose: '
     read -r choice || return 0
     case "$choice" in
-      1) demo_http ;;
-      2) demo_grpc ;;
-      3) demo_http; demo_grpc ;;
+      1) demo http ;;
+      2) demo grpc ;;
+      3) demo http; demo grpc ;;
       4) cmd_broker http ;;
       5) cmd_broker grpc ;;
       6)
         printf 'Protocol [http/grpc] (http): '; read -r proto; proto=${proto:-http}
         if [ "$proto" = grpc ]; then printf 'Broker host:port (127.0.0.1:%s): ' "$GRPC_PORT"; else printf 'Broker URL (http://127.0.0.1:%s): ' "$HTTP_PORT"; fi
         read -r url
-        printf 'Topic (grades): '; read -r topic; topic=${topic:-grades}
-        if [ "$proto" = grpc ]; then cmd_subscribe grpc "${url:-127.0.0.1:$GRPC_PORT}" "$topic"; else cmd_subscribe http "${url:-http://127.0.0.1:$HTTP_PORT}" "$topic"; fi ;;
+        printf 'Topics, separated by commas (grades): '; read -r topic; topic=${topic:-grades}
+        printf 'Name, to receive what you missed while away (empty = none): '; read -r name
+        printf 'Account token, if the broker keeps your position (empty = none): '; read -r token
+        if [ "$proto" = grpc ]; then cmd_subscribe grpc "${url:-127.0.0.1:$GRPC_PORT}" "$topic" "$name" "$token"; else cmd_subscribe http "${url:-http://127.0.0.1:$HTTP_PORT}" "$topic" "$name" "$token"; fi ;;
       7)
         printf 'Protocol [http/grpc] (http): '; read -r proto; proto=${proto:-http}
         if [ "$proto" = grpc ]; then printf 'Broker host:port (127.0.0.1:%s): ' "$GRPC_PORT"; else printf 'Broker URL (http://127.0.0.1:%s): ' "$HTTP_PORT"; fi
@@ -493,14 +658,15 @@ main() {
       ensure_bins
       local proto="${1:-both}"
       case "$proto" in
-        http) demo_http ;;
-        grpc) demo_grpc ;;
-        both) demo_http; demo_grpc ;;
+        http) demo http ;;
+        grpc) demo grpc ;;
+        both) demo http; demo grpc ;;
         *) die "usage: $0 demo [http|grpc|both]" ;;
       esac
       if [ "$FAILS" -ne 0 ]; then exit 1; fi
       ;;
     broker) cmd_broker "$@" ;;
+    admin) cmd_admin "$@" ;;
     subscribe|subscriber|sub) cmd_subscribe "$@" ;;
     publish|pub) cmd_publish "$@" ;;
     tunnel) cmd_tunnel "$@" ;;
@@ -510,7 +676,7 @@ main() {
     status) cmd_status ;;
     menu|"") menu ;;
     -h|--help|help)
-      sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
+      awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
       ;;
     *) die "unknown command: $cmd (try: $0 help)" ;;
   esac

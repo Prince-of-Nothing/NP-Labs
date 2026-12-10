@@ -21,6 +21,8 @@ public class BrokerService : Broker.Broker.BrokerBase
     // in the folder the broker is started from.
     static readonly string tokensFile = Environment.GetEnvironmentVariable("TOKENS_FILE") ?? "tokens.txt";
     public static string TokensPath => tokensFile; // for the startup log in Program.cs
+    // subscriber accounts (optional extension, see Accounts.cs)
+    static readonly string subsFile = Environment.GetEnvironmentVariable("SUBSCRIBERS_FILE") ?? "subscribers.txt";
     // messages.journal: append-only, one JSON line per accepted message, flushed per publish
     const string JournalName = "messages.journal";
     // how many journal lines build up before messages.json is rewritten and the journal emptied
@@ -51,6 +53,10 @@ public class BrokerService : Broker.Broker.BrokerBase
     class Sub
     {
         public string Client = "?";
+        // The newest id the topic had when this subscriber subscribed. The delivery loop
+        // does not queue a message with an id up to Skip: it was sent in the resume replay
+        // already, or it was published before the subscription.
+        public long Skip;
         public Channel<Broker.Message> Queue = Channel.CreateUnbounded<Broker.Message>();
     }
     class DeliveryItem { public MessageRec Msg = null!; }
@@ -85,10 +91,12 @@ public class BrokerService : Broker.Broker.BrokerBase
         }
     }
 
-    // Topic names become directory names, so reject anything that could escape broker-data.
+    // Topic names become directory names, so only letters, digits, '-' and '_' are allowed
+    // (the same rule as in the Go brokers): no path separators, no dots, nothing that a
+    // file system treats in a special way.
     static bool ValidTopic(string name) =>
-        name.Length is >= 1 and <= 64 && name != "." && name != ".." &&
-        name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-' || c == '.');
+        name.Length is >= 1 and <= 64 &&
+        name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-');
 
     static Topic GetOrCreate(string name)
     {
@@ -96,9 +104,9 @@ public class BrokerService : Broker.Broker.BrokerBase
         {
             if (!Topics.TryGetValue(name, out var t))
             {
+                // the topic's folder is created when its first message is saved
                 t = new Topic { Name = name };
                 Topics[name] = t;
-                Directory.CreateDirectory(Path.Combine(dataDir, name));
             }
             return t;
         }
@@ -126,6 +134,7 @@ public class BrokerService : Broker.Broker.BrokerBase
         if (ti == null) throw Refuse(StatusCode.Unauthenticated, "unknown token", topicName, peer);
         if (!ti.Topics.Contains(topicName)) throw Refuse(StatusCode.PermissionDenied, "topic not allowed", topicName, peer);
         if (!ValidTopic(topicName)) throw Refuse(StatusCode.InvalidArgument, "invalid topic name", topicName, peer);
+        if (string.IsNullOrWhiteSpace(request.Body)) throw Refuse(StatusCode.InvalidArgument, "message without a body", topicName, peer);
 
         var topic = GetOrCreate(topicName);
         if (topic.LoadError != null)
@@ -158,7 +167,7 @@ public class BrokerService : Broker.Broker.BrokerBase
             }
         }
         if (!saved) throw new RpcException(new Status(StatusCode.Internal, "could not save the message"));
-        Log($"Publish id={msg.Id} topic={topicName} from {peer}: ok");
+        Log($"Publish id={msg.Id} topic={topicName} publisher={msg.Sender} from {peer}: ok");
         return Task.FromResult(new PublishReply { Id = msg.Id, Topic = msg.Topic, Sender = msg.Sender, Body = msg.Body, Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(msg.Time.ToUniversalTime()) });
     }
 
@@ -170,14 +179,80 @@ public class BrokerService : Broker.Broker.BrokerBase
             Log($"Subscribe rejected: invalid topic name \"{request.Topic}\" from {peer}");
             throw new RpcException(new Status(StatusCode.InvalidArgument, "invalid topic name"));
         }
+        if (request.HasAfterId && request.AfterId < 0)
+        {
+            Log($"Subscribe rejected: negative after_id {request.AfterId} from {peer}");
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "after_id must not be negative"));
+        }
+        string name = request.Client ?? "";
+        if (name.Length > 64) name = name.Substring(0, 64);
+        // Optional extension: with a subscriber token in the metadata the broker knows the
+        // subscriber's position, so after_id is not needed. A token that is not valid is refused.
+        string account = AccountOf(context, request.Topic, peer, "Subscribe");
         var topic = GetOrCreate(request.Topic);
+        bool hasAfter = request.HasAfterId;
+        long afterId = request.AfterId;
+        if (account != null)
+        {
+            try
+            {
+                if (!Positions.TryGet(dataDir, account, request.Topic, out afterId))
+                {
+                    // first start of the account on this topic: it follows from the newest
+                    // message and the broker remembers that, so what is published before its
+                    // first acknowledgement is not lost either
+                    lock (topic.Lock) afterId = topic.NextId - 1;
+                    Positions.Set(dataDir, account, request.Topic, afterId, false);
+                }
+            }
+            catch (IOException e)
+            {
+                Log($"Subscribe failed topic={request.Topic} from {peer}: cannot read or write the position of {account}: {e.Message}");
+                throw new RpcException(new Status(StatusCode.Internal, "position unavailable"));
+            }
+            hasAfter = true;
+        }
         var me = new Sub { Client = peer };
-        lock (topic.Lock) topic.Subscribers.Add(me);
-        Log($"Subscriber added topic={request.Topic} {peer}");
+        long head;
+        string resume = "no";
+        // Subscribing and taking the replay happen under one lock, so no message falls
+        // between the replay and the live messages: everything with an id up to head is
+        // in the replay (or is deliberately skipped), everything after it is queued by
+        // the delivery loop because the subscriber is already registered.
+        lock (topic.Lock)
+        {
+            head = topic.NextId - 1;
+            if (hasAfter)
+            {
+                long after = afterId;
+                if (after > head)
+                {
+                    Log($"WARN topic={request.Topic}: resume point {after} is ahead of the newest id {head} (the broker data was probably reset); sending everything");
+                    after = 0;
+                }
+                int first = topic.Messages.FindIndex(m => m.Id > after);
+                int count = 0;
+                if (first >= 0)
+                    for (int i = first; i < topic.Messages.Count; i++) { me.Queue.Writer.TryWrite(ToProto(topic.Messages[i])); count++; }
+                resume = $"after id {after}, {count} missed messages";
+                afterId = after; // the position that was used, for the header
+            }
+            me.Skip = head;
+            topic.Subscribers.Add(me);
+        }
+        Log($"Subscriber added topic={request.Topic} {peer} client=\"{name}\" account=\"{account}\" resume={resume}");
         try
         {
             // send the headers now, so the subscriber knows the stream is open before the first message
-            await context.WriteResponseHeadersAsync(new Metadata());
+            // last-id is the newest id of the topic when the subscription started.
+            var headers = new Metadata { { "last-id", head.ToString(System.Globalization.CultureInfo.InvariantCulture) } };
+            if (account != null)
+            {
+                // where the account continues: the messages after this id come first
+                headers.Add("account", account);
+                headers.Add("resume-after", afterId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            await context.WriteResponseHeadersAsync(headers);
             // Messages are written in queue order. The loop ends when the call is cancelled
             // (the client went away) or when a write fails.
             await foreach (var m in me.Queue.Reader.ReadAllAsync(context.CancellationToken))
@@ -198,6 +273,63 @@ public class BrokerService : Broker.Broker.BrokerBase
         }
     }
 
+    // The account of the subscriber token in the "authorization" metadata, or null when the call
+    // has none (a plain subscriber). A token that is not good is an error: Unauthenticated for
+    // an unknown token, PermissionDenied for a topic the account may not read.
+    static string AccountOf(ServerCallContext context, string topic, string peer, string what)
+    {
+        string header = context.RequestHeaders.GetValue("authorization");
+        if (string.IsNullOrWhiteSpace(header)) return null;
+        string tok = Accounts.BearerToken(header);
+        AccountInfo info = tok == null ? null : Accounts.Lookup(subsFile, tok, out _, Log);
+        if (info == null)
+        {
+            Log($"{what} rejected topic={topic} from {peer}: Unauthenticated (subscriber token malformed, unknown or unusable)");
+            throw new RpcException(new Status(StatusCode.Unauthenticated, "unknown token"));
+        }
+        if (info.Topics != null && !info.Topics.Contains(topic))
+        {
+            Log($"{what} rejected topic={topic} from {peer}: PermissionDenied (account {info.Name} may not read it)");
+            throw new RpcException(new Status(StatusCode.PermissionDenied, "topic not allowed"));
+        }
+        return info.Name;
+    }
+
+    // Ack: the account has received every message of the topic up to id, so the broker stores id
+    // as its position. The position never moves back.
+    public override Task<AckReply> Ack(AckRequest request, ServerCallContext context)
+    {
+        string peer = context.Peer;
+        string account = AccountOf(context, request.Topic, peer, "Ack");
+        if (account == null)
+        {
+            Log($"Ack rejected topic={request.Topic} from {peer}: Unauthenticated (missing token)");
+            throw new RpcException(new Status(StatusCode.Unauthenticated, "missing token"));
+        }
+        if (!ValidTopic(request.Topic) || request.Id < 0)
+        {
+            Log($"Ack rejected topic={request.Topic} id={request.Id} account={account} from {peer}: invalid");
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "invalid topic or id"));
+        }
+        long newest = 0;
+        Topic t;
+        lock (TopicsLock) Topics.TryGetValue(request.Topic, out t);
+        if (t != null) lock (t.Lock) newest = t.NextId - 1;
+        if (request.Id > newest)
+        {
+            Log($"Ack rejected: id={request.Id}, but topic={request.Topic} only has ids up to {newest} (account={account} from {peer})");
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "id is higher than the newest message"));
+        }
+        try { Positions.Set(dataDir, account, request.Topic, request.Id, true); }
+        catch (IOException e)
+        {
+            Log($"Ack failed topic={request.Topic} account={account}: {e.Message}");
+            throw new RpcException(new Status(StatusCode.Internal, "could not store the position"));
+        }
+        Log($"Ack id={request.Id} topic={request.Topic} account={account} from {peer}: ok");
+        return Task.FromResult(new AckReply());
+    }
+
     public override Task<ListTopicsReply> ListTopics(ListTopicsRequest request, ServerCallContext context)
     {
         var reply = new ListTopicsReply();
@@ -211,6 +343,9 @@ public class BrokerService : Broker.Broker.BrokerBase
         Log($"ListTopics from {context.Peer}: {reply.Topics.Count} topics");
         return Task.FromResult(reply);
     }
+
+    static Broker.Message ToProto(MessageRec msg) =>
+        new Broker.Message { Id = msg.Id, Topic = msg.Topic, Sender = msg.Sender, Body = msg.Body, Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(msg.Time.ToUniversalTime()) };
 
     // Takes the published messages in id order and queues each one for every subscriber of
     // its topic. Queuing never blocks, so one slow client cannot hold up the others.
@@ -227,8 +362,8 @@ public class BrokerService : Broker.Broker.BrokerBase
                 if (topic == null) continue;
                 List<Sub> subs;
                 lock (topic.Lock) subs = new List<Sub>(topic.Subscribers);
-                var m = new Broker.Message { Id = msg.Id, Topic = msg.Topic, Sender = msg.Sender, Body = msg.Body, Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(msg.Time.ToUniversalTime()) };
-                foreach (var sub in subs) sub.Queue.Writer.TryWrite(m);
+                var m = ToProto(msg);
+                foreach (var sub in subs) if (msg.Id > sub.Skip) sub.Queue.Writer.TryWrite(m);
             }
             catch (Exception e)
             {
@@ -249,7 +384,12 @@ public class BrokerService : Broker.Broker.BrokerBase
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, "messages.json");
             string tmp = file + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(topic.Messages, FileJson));
+            byte[] data = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(topic.Messages, FileJson));
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                fs.Write(data, 0, data.Length);
+                fs.Flush(true); // on disk before it replaces the old file
+            }
             File.Move(tmp, file, overwrite: true);
             return true;
         }
@@ -409,11 +549,11 @@ public class BrokerService : Broker.Broker.BrokerBase
         readable = true;
         // one entry per line: <token> <publisher> <topic1,topic2>; any white space separates the fields
         var seen = new HashSet<string>();
-        TokenInfo? found = null;
+        TokenInfo found = null;
         int entries = 0, skipped = 0;
         foreach (var line in text.Split('\n'))
         {
-            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var parts = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 0) continue;
             if (parts.Length < 3) { skipped++; continue; }
             if (!seen.Add(parts[0])) continue; // the first line that names a token wins

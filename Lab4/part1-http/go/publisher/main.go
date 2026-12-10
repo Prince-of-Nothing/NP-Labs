@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 func main() {
@@ -25,6 +26,8 @@ func main() {
 		token = args[3]
 	}
 	fmt.Printf("Publishing to %s topic=%s as %s. Type lines:\n", base, topic, sender)
+	// a publish that gets no answer in 15 seconds is reported instead of waiting for ever
+	client := &http.Client{Timeout: 15 * time.Second}
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -37,13 +40,14 @@ func main() {
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			fmt.Println("error:", err)
 			continue
 		}
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		fmt.Printf("%d %s: %s", resp.StatusCode, resp.Status, string(body))
+		// resp.Status is the code and the reason, for example "202 Accepted"
+		fmt.Printf("%s: %s\n", resp.Status, strings.TrimSpace(string(body)))
 	}
 }

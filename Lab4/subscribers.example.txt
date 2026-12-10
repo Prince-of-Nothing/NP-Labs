@@ -1,0 +1,4 @@
+# Optional subscriber accounts: <token> <account> <topic1,topic2> (or * for every topic).
+# They only read; a publisher token is a different thing. Manage them with "broker admin subscribers ...".
+sub-demo-alice alice grades,news
+sub-demo-bob bob *

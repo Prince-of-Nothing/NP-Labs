@@ -66,3 +66,7 @@ Lab4/report/*.log
 Lab4/report/*.aux
 Lab4/report/*.out
 Lab4/report/*.toc
+
+# Lab 4 optional subscriber accounts and the named-subscriber state files
+subscribers.txt
+subscriber-*.state
