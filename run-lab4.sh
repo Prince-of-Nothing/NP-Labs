@@ -8,10 +8,16 @@
 # The lab is not one program: each protocol has a broker that must stay
 # running while subscribers and publishers connect to it.
 #
-# Quick start (runs a complete local demo and prints PASS/FAIL):
-#   ./run-lab4.sh demo http
-#   ./run-lab4.sh demo grpc
-#   ./run-lab4.sh demo both
+# Quick start, on Linux, macOS or Git Bash on Windows (Go 1.26 or later is needed once, to build):
+#   ./run-lab4.sh            the menu: demos, brokers, subscribers, publishers, admin
+#   ./run-lab4.sh demo       a complete local demo (both protocols) with PASS/FAIL lines
+#   ./run-lab4.sh demo http  or only one protocol: http, grpc
+#   (first time: chmod +x run-lab4.sh, or run it with: bash run-lab4.sh demo)
+#
+# The binaries are built for this computer into dist/<system>-<processor>, for example
+# dist/linux-amd64 or dist/darwin-arm64, and rebuilt when the Go sources change. The
+# first broker or demo copies the sample tokens and accounts (Lab4/*.example.txt) into the
+# work folder. Nothing is installed; everything runs from this folder.
 #
 # Individual roles (open 3 terminals):
 #   ./run-lab4.sh broker http
@@ -33,12 +39,33 @@
 #
 # Other commands: check, build (always rebuilds), stop, status, tunnel.
 #
-# On the Windows PC use run-lab4.ps1 instead.
+# On Windows use run-lab4.cmd or run-lab4.ps1 (PowerShell) instead.
 
 set -u
 
-REPO="${LAB4_REPO:-$HOME/NP-Labs}"
-BIN="${LAB4_BIN:-$REPO/dist/linux-arm64}"
+REPO="${LAB4_REPO:-$(cd "$(dirname "$0")" && pwd)}"
+
+# The folder for this computer's binaries: dist/linux-amd64, dist/linux-arm64, dist/darwin-arm64,
+# dist/windows-amd64 and so on. On Windows (Git Bash, MSYS, Cygwin) the programs end in .exe.
+detect_platform() {
+  local os arch
+  case "$(uname -s)" in
+    Linux) os=linux ;;
+    Darwin) os=darwin ;;
+    MINGW*|MSYS*|CYGWIN*) os=windows ;;
+    *) echo "ERROR unsupported system: $(uname -s)" >&2; exit 1 ;;
+  esac
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64 ;;
+    arm64|aarch64) arch=arm64 ;;
+    *) echo "ERROR unsupported processor: $(uname -m)" >&2; exit 1 ;;
+  esac
+  PLATFORM="$os-$arch"
+  EXE=""
+  [ "$os" = windows ] && EXE=".exe"
+}
+detect_platform
+BIN="${LAB4_BIN:-$REPO/dist/$PLATFORM}"
 WORK="${LAB4_WORK:-$HOME/lab4-manual}"
 HTTP_PORT="${LAB4_HTTP_PORT:-8080}"
 GRPC_PORT="${LAB4_GRPC_PORT:-5000}"
@@ -84,7 +111,7 @@ need_cmd() {
 bins_missing() {
   local p
   for p in $BIN_NAMES; do
-    [ -x "$BIN/lab4-$p" ] || return 0
+    [ -x "$BIN/lab4-$p$EXE" ] || return 0
   done
   return 1
 }
@@ -97,8 +124,8 @@ bins_stale() {
   [ -d "$REPO/Lab4/part1-http/go" ] && [ -d "$REPO/Lab4/part2-grpc/go" ] || return 1
   local p newer
   for p in $BIN_NAMES; do
-    [ -x "$BIN/lab4-$p" ] || continue
-    newer=$(find "$REPO/Lab4/part1-http/go" "$REPO/Lab4/part2-grpc/go" -name '*.go' -newer "$BIN/lab4-$p" -print -quit 2>/dev/null)
+    [ -x "$BIN/lab4-$p$EXE" ] || continue
+    newer=$(find "$REPO/Lab4/part1-http/go" "$REPO/Lab4/part2-grpc/go" -name '*.go' -newer "$BIN/lab4-$p$EXE" -print -quit 2>/dev/null)
     [ -n "$newer" ] && return 0
   done
   return 1
@@ -123,18 +150,31 @@ ensure_bins() {
   mkdir -p "$BIN"
   (
     cd "$REPO/Lab4/part1-http/go" || exit 1
-    CGO_ENABLED=0 go build -o "$BIN/lab4-http-broker" ./broker || exit 1
-    CGO_ENABLED=0 go build -o "$BIN/lab4-http-publisher" ./publisher || exit 1
-    CGO_ENABLED=0 go build -o "$BIN/lab4-http-subscriber" ./subscriber || exit 1
+    CGO_ENABLED=0 go build -o "$BIN/lab4-http-broker$EXE" ./broker || exit 1
+    CGO_ENABLED=0 go build -o "$BIN/lab4-http-publisher$EXE" ./publisher || exit 1
+    CGO_ENABLED=0 go build -o "$BIN/lab4-http-subscriber$EXE" ./subscriber || exit 1
     cd "$REPO/Lab4/part2-grpc/go" || exit 1
-    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-broker" ./broker || exit 1
-    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-publisher" ./publisher || exit 1
-    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-subscriber" ./subscriber || exit 1
+    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-broker$EXE" ./broker || exit 1
+    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-publisher$EXE" ./publisher || exit 1
+    CGO_ENABLED=0 go build -o "$BIN/lab4-grpc-subscriber$EXE" ./subscriber || exit 1
   ) || die "Go build failed"
   chmod +x "$BIN"/lab4-*
 }
 
-# ---------------------------------------------------------------- tokens
+# ---------------------------------------------------------------- tokens and accounts
+
+# On the first run a broker folder gets the sample tokens and accounts of the lab (Lab4/*.example.txt).
+# An existing file is never touched.
+ensure_config() {
+  local tokens="$1" subs="${2:-}"
+  mkdir -p "$(dirname "$tokens")"
+  if [ ! -e "$tokens" ]; then
+    if [ -f "$REPO/Lab4/tokens.example.txt" ]; then cp "$REPO/Lab4/tokens.example.txt" "$tokens"; else write_tokens "$tokens"; fi
+  fi
+  if [ -n "$subs" ] && [ ! -e "$subs" ] && [ -f "$REPO/Lab4/subscribers.example.txt" ]; then
+    cp "$REPO/Lab4/subscribers.example.txt" "$subs"
+  fi
+}
 
 # Creates the tokens file only when it is missing. An existing file is never
 # touched, so what you edit stays. The brokers read it again on every publish.
@@ -147,6 +187,8 @@ tok-teacher teacher grades,news,sports,alerts
 tok-phone phone grades
 tok-cs cs csharpcheck
 EOF
+  # the tokens are stored as hashes, the same as "broker admin publishers hash" does
+  "$BIN/lab4-http-broker$EXE" admin -tokens "$file" publishers hash >/dev/null
 }
 
 # ---------------------------------------------------------------- helpers
@@ -254,9 +296,9 @@ publish_one() {
   if [ "$proto" = http ]; then
     http_post "$port" "$topic" "$token" "{\"sender\":\"x\",\"body\":\"$body\"}"
   elif [ -n "$token" ]; then
-    printf '%s\n' "$body" | "$BIN/lab4-grpc-publisher" "127.0.0.1:$port" "$topic" Phone "$token" 2>&1 || true
+    printf '%s\n' "$body" | "$BIN/lab4-grpc-publisher$EXE" "127.0.0.1:$port" "$topic" Phone "$token" 2>&1 || true
   else
-    printf '%s\n' "$body" | "$BIN/lab4-grpc-publisher" "127.0.0.1:$port" "$topic" Phone 2>&1 || true
+    printf '%s\n' "$body" | "$BIN/lab4-grpc-publisher$EXE" "127.0.0.1:$port" "$topic" Phone 2>&1 || true
   fi
 }
 
@@ -268,7 +310,7 @@ accepted() {
 # start_broker <proto> <dir> <port> <log>: sets BROKER_PID.
 start_broker() {
   local proto="$1" dir="$2" port="$3" log="$4"
-  "$BIN/lab4-$proto-broker" -addr "127.0.0.1:$port" -data "$dir/data" -tokens "$dir/tokens.txt" \
+  "$BIN/lab4-$proto-broker$EXE" -addr "127.0.0.1:$port" -data "$dir/data" -tokens "$dir/tokens.txt" \
     -subscribers "$dir/subscribers.txt" >"$log" 2>&1 &
   BROKER_PID=$!
   PIDS+=("$BROKER_PID")
@@ -281,7 +323,7 @@ start_sub() {
   local proto="$1" dir="$2" port="$3" log="$4" topics="$5" name="${6:-}" token="${7:-}"
   local args=("$(client_addr "$proto" "$port")" "$topics")
   if [ -n "$token" ]; then args+=("${name:--}" "$token"); elif [ -n "$name" ]; then args+=("$name"); fi
-  ( cd "$dir" && exec "$BIN/lab4-$proto-subscriber" "${args[@]}" ) >"$log" 2>&1 &
+  ( cd "$dir" && exec "$BIN/lab4-$proto-subscriber$EXE" "${args[@]}" ) >"$log" 2>&1 &
   SUB_PID=$!
   PIDS+=("$SUB_PID")
 }
@@ -310,7 +352,7 @@ demo() {
     echo "hello from the $label publisher 1"
     echo "hello from the $label publisher 2"
     echo "hello from the $label publisher 3"
-  } | "$BIN/lab4-$proto-publisher" "$addr" grades Phone tok-phone >"$dir/pub1.log" 2>&1
+  } | "$BIN/lab4-$proto-publisher$EXE" "$addr" grades Phone tok-phone >"$dir/pub1.log" 2>&1
   sleep 1
   local sub_count
   sub_count=$(grep -c '^\[' "$dir/sub1.log" 2>/dev/null || true)
@@ -338,11 +380,11 @@ demo() {
 
   # tokens.txt is read on every publish: an edit applies at once, without a restart
   local live1 live2 live3
-  live1=$(publish_one "$proto" "$port" news tok-live "live 1")
-  echo "tok-live live news" >> "$dir/tokens.txt"
-  live2=$(publish_one "$proto" "$port" news tok-live "live 2")
-  grep -v '^tok-live ' "$dir/tokens.txt" > "$dir/tokens.tmp" && mv "$dir/tokens.tmp" "$dir/tokens.txt"
-  live3=$(publish_one "$proto" "$port" news tok-live "live 3")
+  live1=$(publish_one "$proto" "$port" news tok-live-0001 "live 1")
+  "$BIN/lab4-$proto-broker$EXE" admin -tokens "$dir/tokens.txt" publishers add live news tok-live-0001 >/dev/null
+  live2=$(publish_one "$proto" "$port" news tok-live-0001 "live 2")
+  "$BIN/lab4-$proto-broker$EXE" admin -tokens "$dir/tokens.txt" publishers remove live >/dev/null
+  live3=$(publish_one "$proto" "$port" news tok-live-0001 "live 3")
   if accepted "$proto" "$live1"; then bad "$label tokens.txt: unknown token before the edit (was accepted)"; else ok "$label tokens.txt: token not in the file is refused"; fi
   if accepted "$proto" "$live2"; then ok "$label tokens.txt: token added to the file works at once, no restart"; else bad "$label tokens.txt: added token still refused"; fi
   if accepted "$proto" "$live3"; then bad "$label tokens.txt: removed token still works"; else ok "$label tokens.txt: token removed from the file is refused at once"; fi
@@ -361,7 +403,7 @@ demo() {
 
   # an account (extension beyond the assignment): the broker keeps the position, so a session
   # without a state file also catches up. The admin command creates the account.
-  local adm=("$BIN/lab4-$proto-broker" admin -tokens "$dir/tokens.txt" -subscribers "$dir/subscribers.txt" -data "$dir/data")
+  local adm=("$BIN/lab4-$proto-broker$EXE" admin -tokens "$dir/tokens.txt" -subscribers "$dir/subscribers.txt" -data "$dir/data")
   "${adm[@]}" subscribers add demo sports sub-demo-token-0001 >"$dir/admin.log" 2>&1
   assert_contains "$("${adm[@]}" subscribers list 2>&1)" "demo" "$label accounts: the admin command created the account"
   start_sub "$proto" "$dir" "$port" "$dir/acc1.log" sports - sub-demo-token-0001
@@ -421,7 +463,7 @@ demo() {
   start_broker "$proto" "$dir" "$port" "$dir/broker-restart.log"
   start_sub "$proto" "$dir" "$port" "$dir/sub2.log" grades
   sleep 1
-  echo "after restart" | "$BIN/lab4-$proto-publisher" "$addr" grades Phone tok-phone >"$dir/pub2.log" 2>&1
+  echo "after restart" | "$BIN/lab4-$proto-publisher$EXE" "$addr" grades Phone tok-phone >"$dir/pub2.log" 2>&1
   sleep 1
   read -r count last <<<"$(topic_stat "$dir" grades)"
   assert_eq "$count" "5" "$label Task 2: 5 messages saved after the restart"
@@ -473,7 +515,7 @@ cmd_check() {
   say ""
   local missing=0 p
   for p in $BIN_NAMES; do
-    if [ -x "$BIN/lab4-$p" ]; then say "  ok  $BIN/lab4-$p"; else say "  MISSING  $BIN/lab4-$p"; missing=1; fi
+    if [ -x "$BIN/lab4-$p$EXE" ]; then say "  ok  $BIN/lab4-$p"; else say "  MISSING  $BIN/lab4-$p"; missing=1; fi
   done
   if [ "$missing" -eq 0 ]; then
     ok "All six Lab 4 binaries are present."
@@ -497,7 +539,7 @@ cmd_broker() {
   local tokens="${TOKENS:-$dir/tokens.txt}"
   ensure_bins
   mkdir -p "$dir"
-  write_tokens "$tokens"
+  ensure_config "$tokens" "$dir/subscribers.txt"
   say "Broker: $proto on $addr"
   say "Data:   $dir/data"
   say "Tokens: $tokens (read on every publish: edit it while the broker runs)"
@@ -505,9 +547,9 @@ cmd_broker() {
   say "Local clients: http://127.0.0.1:${addr##*:} (HTTP) or 127.0.0.1:${addr##*:} (gRPC)"
   say "Press Ctrl+C to stop."
   if [ "$proto" = "http" ]; then
-    exec "$BIN/lab4-http-broker" -addr "$addr" -data "$dir/data" -tokens "$tokens" -subscribers "$dir/subscribers.txt"
+    exec "$BIN/lab4-http-broker$EXE" -addr "$addr" -data "$dir/data" -tokens "$tokens" -subscribers "$dir/subscribers.txt"
   else
-    exec "$BIN/lab4-grpc-broker" -addr "$addr" -data "$dir/data" -tokens "$tokens" -subscribers "$dir/subscribers.txt"
+    exec "$BIN/lab4-grpc-broker$EXE" -addr "$addr" -data "$dir/data" -tokens "$tokens" -subscribers "$dir/subscribers.txt"
   fi
 }
 
@@ -524,8 +566,8 @@ cmd_admin() {
   local tokens="${TOKENS:-$dir/tokens.txt}"
   ensure_bins
   mkdir -p "$dir"
-  write_tokens "$tokens"
-  exec "$BIN/lab4-$proto-broker" admin -tokens "$tokens" -subscribers "$dir/subscribers.txt" -data "$dir/data" "$@"
+  ensure_config "$tokens" "$dir/subscribers.txt"
+  exec "$BIN/lab4-$proto-broker$EXE" admin -tokens "$tokens" -subscribers "$dir/subscribers.txt" -data "$dir/data" "$@"
 }
 
 # subscribe <http|grpc> <broker-url> [topic[,topic...]] [name] [token]
@@ -550,10 +592,10 @@ cmd_subscribe() {
   fi
   if [ "$proto" = "http" ]; then
     case "$url" in http://*|https://*) ;; *) url="http://$url" ;; esac
-    exec "$BIN/lab4-http-subscriber" "$url" "$topics" ${args[@]+"${args[@]}"}
+    exec "$BIN/lab4-http-subscriber$EXE" "$url" "$topics" ${args[@]+"${args[@]}"}
   else
     url="${url#http://}"; url="${url#https://}"
-    exec "$BIN/lab4-grpc-subscriber" "$url" "$topics" ${args[@]+"${args[@]}"}
+    exec "$BIN/lab4-grpc-subscriber$EXE" "$url" "$topics" ${args[@]+"${args[@]}"}
   fi
 }
 
@@ -567,10 +609,10 @@ cmd_publish() {
   ensure_bins
   if [ "$proto" = "http" ]; then
     case "$url" in http://*|https://*) ;; *) url="http://$url" ;; esac
-    exec "$BIN/lab4-http-publisher" "$url" "$topic" "$sender" "$token"
+    exec "$BIN/lab4-http-publisher$EXE" "$url" "$topic" "$sender" "$token"
   else
     url="${url#http://}"; url="${url#https://}"
-    exec "$BIN/lab4-grpc-publisher" "$url" "$topic" "$sender" "$token"
+    exec "$BIN/lab4-grpc-publisher$EXE" "$url" "$topic" "$sender" "$token"
   fi
 }
 
@@ -595,7 +637,7 @@ cmd_status() {
   ps -eo pid=,args= 2>/dev/null | awk -v b="$BIN/lab4-" 'index($0,b) && $2 !~ /awk|grep/ {print "  " $0}' || true
   say ""
   say "Listeners (if ss is available):"
-  (ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null || true) | grep -E ":($HTTP_PORT|$GRPC_PORT)\b" || say "  none on $HTTP_PORT/$GRPC_PORT"
+  (ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null || true) | grep -E ":($HTTP_PORT|$GRPC_PORT)([^0-9]|$)" || say "  none on $HTTP_PORT/$GRPC_PORT"
 }
 
 menu() {

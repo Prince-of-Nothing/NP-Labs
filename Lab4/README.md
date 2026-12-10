@@ -7,6 +7,20 @@ Written report: [report/report.pdf](./report/report.pdf) (LaTeX source in
 A message broker between publishers and subscribers. Publishers know only the
 broker; subscribers know only the broker. Two parts, same tasks.
 
+## Quick start: one command
+
+Go 1.26 or later is needed once, to build the six programs. Nothing is installed.
+
+- Linux, macOS or Git Bash on Windows, from the repository root: `./run-lab4.sh demo`
+  (`chmod +x run-lab4.sh` once, or `bash run-lab4.sh demo`). Without `demo` it shows a menu.
+- Windows, from the repository root: `run-lab4.cmd demo`, or double-click `run-lab4.cmd` for the menu.
+
+The runner builds the programs for your computer into `dist/<system>-<processor>`, copies the
+sample tokens and accounts (`tokens.example.txt`, `subscribers.example.txt`) into its work folder on the
+first run, runs the complete demo and prints PASS or FAIL for every check. The commands for single
+brokers, subscribers, publishers and the admin commands are in [RUN-LAB4.md](../RUN-LAB4.md). The
+automated tests are in `tests/lab4_suite.py`, described there too.
+
 ## Layout
 
 - `part1-http/broker` — HTTP broker on `HttpListener` (no web framework).
@@ -20,9 +34,11 @@ broker; subscribers know only the broker. Two parts, same tasks.
 ## Before you run: the tokens file
 
 Publishing needs a token. The brokers read the tokens from `tokens.txt`, one line per
-token: `<token> <publisher> <topic1,topic2>`. `tokens.example.txt` in this folder holds the
-sample tokens for the lab. The real `tokens.txt` is not in Git, so copy the sample into
-the folder you start a broker from, as the steps below show.
+publisher: `<secret> <publisher> <topic1,topic2>`. The secret is a salted hash of the token,
+never the token itself (see "Hashed tokens" below). `tokens.example.txt` in this folder holds
+the sample publishers of the lab (`tok-teacher` and `tok-phone`, as hashes). The real
+`tokens.txt` is not in Git, so copy the sample into the folder you start a broker from, as the
+steps below show.
 
 A broker started without a readable tokens file refuses every publish (401 for HTTP,
 `Unauthenticated` for gRPC).
@@ -30,7 +46,7 @@ A broker started without a readable tokens file refuses every publish (401 for H
 The file is read again on every publish, so you can add, remove or change a token (or its
 topic list) while the broker runs, with no restart. Each broker prints the full path of the
 file at startup and writes a log line each time the content changes
-(`Tokens file loaded: <path> (N tokens, M lines skipped)`) or the file cannot be read.
+(`Tokens file loaded: <path> (N entries, M in plain text, K lines skipped)`) or the file cannot be read.
 If a change seems to have no effect, compare that path with the file you edited: the
 default `tokens.txt` is looked up in the folder you start the broker from, so every broker
 folder has its own copy and editing another copy changes nothing. UTF-8 (with or
@@ -83,6 +99,25 @@ subscriber http://localhost:8080 grades,news phone      (Go; the C# one takes th
   header `last-id`). `client` is only used in the broker log. Without `after` nothing changes.
 - This needs no broker state per subscriber: the broker already keeps every message of a topic.
 
+### Hashed tokens (optional, beyond the assignment)
+
+The secrets in `tokens.txt` and `subscribers.txt` are stored as salted PBKDF2-HMAC-SHA256 hashes:
+
+```
+pbkdf2-sha256$600000$<salt, base64>$<key, base64>  teacher grades,news
+```
+
+- The admin commands make the hash. `publishers add` and `rotate` print the token once, when it is made,
+  and store only the hash; a later `list` shows `hashed`. A token given on the command line is hashed the same way.
+- 600 000 iterations (the OWASP 2023 figure for PBKDF2-HMAC-SHA256). The iteration count and the salt are in
+  the line, so the count can be raised later without changing the tokens.
+- The comparison is done in constant time. Each broker hashes a presented token once per version of the file
+  and remembers the match; an edit, a rotation or a removal empties that memory, so the next publish sees it.
+- An older file with plain-text tokens keeps working, and the broker logs a warning. `broker admin publishers hash`
+  (and `subscribers hash`) stores those tokens as hashes without changing them, so clients need no new token.
+- Limit: an unknown token is checked against every hashed line, about 70 ms per line on the Go broker. That is
+  fine for a class of a few publishers; a production broker would store a public key id with each line.
+
 ### Subscriber accounts: the broker remembers what you missed (optional, beyond the assignment)
 
 The named-subscriber catch-up above keeps its position in a file on the subscriber's computer. A
@@ -90,10 +125,10 @@ subscriber that is only a session on a different computer each time has no such 
 can keep the position instead. This is an **account**: a line in `subscribers.txt` next to `tokens.txt`,
 
 ```
-<token> <account> <topic1,topic2>        (or * for every topic; the topics may be left out)
+<secret> <account> <topic1,topic2>       (or * for every topic; the topics may be left out)
 ```
 
-The account token is separate from the publisher tokens and only allows reading. `subscribers.example.txt` in this
+The account token is separate from the publisher tokens, is stored as a hash like them, and only allows reading. `subscribers.example.txt` in this
 folder holds two sample accounts; copy it next to `tokens.txt` as `subscribers.txt`, or create accounts with the admin
 commands below. Without the file the accounts are simply off.
 
@@ -117,6 +152,27 @@ commands below. Without the file the accounts are simply off.
 - The messages are the ones the broker already stores (the archive); nothing is kept twice. To forget
   a position, or move it back, use the admin commands below.
 
+### Topic creation and ownership: `*` (optional, beyond the assignment)
+
+A publisher can name a topic that does not exist yet, if its line lists `*`:
+
+```
+<secret> ana *            ana may create any new topic; she owns the topics she creates
+<secret> teacher grades   teacher may publish to grades, as in the assignment
+```
+
+- A topic is created by its first message. The publisher that creates it through `*` becomes its **owner**,
+  written to `broker-data/<topic>/owner.txt`, so it survives a restart. The owner keeps publishing to it, also
+  after a token rotation (the owner is the publisher's name, not the token). Removing the publisher's line ends that access.
+- A topic named in a publisher's list (`grades`) is created by its first message as before, and has no owner.
+- For a topic that already exists, the token must list it or belong to its owner; otherwise the answer is 403
+  (`PermissionDenied`). A topic that does not exist is created only for a publisher whose line lists `*`; for anyone
+  else the answer is 403 and no folder is made.
+- Checks come before anything is stored: a publish with an empty body or a bad topic name is 400 (`InvalidArgument`
+  over gRPC) and creates nothing. Two `*` publishers that race for the same new name: one creates it, the other gets 403.
+- `*` gives the right to create a topic, not the right to read or write what someone else created.
+- Decision taken for this lab: `*` applies only to the publishers whose line says so, not to every token holder.
+
 ### Managing publishers, accounts and topics: the admin commands (optional, beyond the assignment)
 
 Every broker (Go and C#, HTTP and gRPC) has an `admin` command that edits the tokens file and the
@@ -127,13 +183,14 @@ applies at once:
 ```
 broker admin [-tokens tokens.txt] [-subscribers subscribers.txt] [-data broker-data] <group> <command> ...
 
-  publishers  list [--full] | add <name> <topics> [token] | remove <name>
-              | grant <name> <topics> | revoke <name> <topics> | rotate <name>
+  publishers  list [--full] | add <name> <topics|*> [token] | remove <name>
+              | grant <name> <topics> | revoke <name> <topics> | rotate <name> | hash
   subscribers list [--full] | add <name> [topics|*] [token] | remove <name>
               | grant | revoke | rotate        (as for publishers)
               | rewind <name> <topic> <id>      (replay everything after <id> next time)
               | reset <name> [topic]            (forget the stored position)
-  topics                                        (the stored topics and their sizes, read-only)
+              | hash                            (store the plain-text secrets as hashes)
+  topics                                        (the stored topics, their sizes and owners, read-only)
 ```
 
 Go: `go run ./broker admin publishers list`. C# HTTP: `dotnet run -- admin publishers list` (the C#
@@ -142,8 +199,9 @@ C# gRPC: `dotnet run -- admin publishers list`. The four brokers print the same 
 `-tokens` or `--tokens`; the defaults are `tokens.txt`, `subscribers.txt` and `broker-data` in the current folder
 (the C# ones also read `TOKENS_FILE` and `SUBSCRIBERS_FILE`).
 
-- `add` (when no token is given) and `rotate` make a random token (`tok-` or `sub-` and 32 hex digits) and print it; `list`
-  shows only the first 8 characters of a token unless `--full` is given.
+- `add` (when no token is given) and `rotate` make a random token (`tok-` or `sub-` and 32 hex digits) and print it once;
+  `list` shows `hashed` for every stored secret (a plain-text token from an older file is shown masked).
+- `*` in a publisher's topic list lets the publisher create topics that do not exist yet; see the next section.
 - Names are 1–32 letters, digits, `_` or `-`; topic names the same (up to 64); a token is 8–128 characters
   without spaces. Duplicates, unknown names and revoking the last topic are errors with exit code 1.
 - The files are changed line by line: comments and other lines stay as they are, line endings are kept, and the
@@ -193,7 +251,7 @@ API:
 - Input rules (both languages): a topic name is 1–64 letters, digits, `_` or `-` (anything else is 400, and a
   topic that is only subscribed to creates no folder); a publish needs a JSON body with a non-empty `body`
   (400 otherwise), at most 1 MiB (413); a wrong method on a known path is 405 with an `Allow` header.
-  A publisher that is too slow sending its body gets 408 (Go: 30 seconds), and a broken connection never
+  A publisher that is too slow sending its body gets 408 (Go and C#: 30 seconds, `Connection: close`), and a broken connection never
   stops the broker. Ctrl+C stops the broker with a log line and exit code 0, and a port that is already in
   use ends it with a clear error and exit code 1.
 - Publish saves the message, queues it and answers at once; a background delivery
@@ -211,7 +269,8 @@ API:
   short by a crash is dropped. If `messages.json` cannot be read, or the journal has a damaged line
   or an id gap, the broker logs an error and refuses publishes to that topic (500 / `Internal`), so
   no file is overwritten.
-- Tokens: missing or unknown token → 401 + `WWW-Authenticate: Bearer`; wrong topic → 403.
+- Tokens: missing or unknown token → 401 + `WWW-Authenticate: Bearer`; a topic the token may not use → 403
+  (see "Topic creation and ownership" for `*`).
   The sender is the token's owner; a `sender` field in the body is ignored.
 - Default prefix is `http://localhost:8080/` so it runs without Administrator.
   To accept LAN connections on Windows, run once as Administrator:
@@ -283,6 +342,15 @@ docker compose run --rm publisher-grpc
 
 ## Verified
 
+- Round 6 (the Windows PC: Windows 11, Go 1.27.4, .NET SDK 10.0.404; code of this round):
+  `tests/lab4_suite.py` passes **266 of 266** checks: the admin CLI (Go and C# print the same lists), the HTTP input rules
+  and robustness on both brokers (including the 408 for a slow body on both), two publishers into one topic (HTTP and
+  gRPC), a stalled subscriber, accounts with every broker and client pair, topic creation and ownership (HTTP and gRPC,
+  both brokers, a race and a restart), and hashed secrets (each broker reads the file written by the other language's
+  admin; plain-text tokens still work until `publishers hash`). The suite needs a small signal shim on Windows (its
+  header explains it); it has not been run on Linux since the creation and hashing phases were added.
+  The guided demo passes **44 of 44** for both protocols with `run-lab4.cmd demo both` (PowerShell) and with
+  `run-lab4.sh demo both` under Git Bash on the same PC. All six C# projects build with 0 warnings.
 - Two publishers on one topic: 20 messages, ids 1–20 unique, no loss.
 - Two subscribers: both receive both messages in order.
 - Restart keeps messages and continues ids (1,2 → restart → 3).
@@ -294,8 +362,8 @@ docker compose run --rm publisher-grpc
   one topic at the same time (one subscriber got all 60, each publisher's in order, ids 1–72 without gaps);
   the acknowledgement checks pass on all four brokers (12/12 gRPC, 16/16 HTTP); the named-subscriber race
   (publishing while a subscriber resumes) gives exactly ids 6–300 on the C# brokers; `run-lab4.sh demo both` passes 34 checks.
-- Not run: `run-lab4.ps1` and `run-lab4.exe` (PowerShell was only parsed), the arm64 binaries, the C# programs on
-  Windows, and the two-device run with the round 5 code.
+- Not run in round 6: the bash runner on a real Linux or macOS machine (no Linux or Docker runtime was available on the
+  PC, so Git Bash on Windows was used for it), the arm64 binaries, and the two-device run with the round 6 code.
 
 **Bonuses:** the Lab 4 sheet has no language bonus. C\# and Go implementations are
 provided for both parts as cross-language compatibility (and as extra defense

@@ -18,11 +18,9 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,62 +33,37 @@ var (
 	errTopicNotAllowed    = errors.New("topic not allowed")
 )
 
-// lookupAccount reads the subscribers file on every call and returns the account of the
-// token (nil when the token is not in the file) and whether the file could be read. A
-// change of the file is written to the log once. Topics == nil means every topic.
+// lookupAccount finds the account of a subscriber token in the subscribers file. The file is
+// read on every call, so an account can be added or removed while the broker runs.
 func (b *Broker) lookupAccount(tok string) (*TokenInfo, bool) {
-	abs, _ := filepath.Abs(b.subsFile)
-	data, err := os.ReadFile(b.subsFile)
-	b.accounts.mu.Lock()
-	defer b.accounts.mu.Unlock()
-	if err != nil {
-		state := "unreadable: " + err.Error()
-		if state != b.accounts.state {
-			b.accounts.state = state
-			if os.IsNotExist(err) {
-				log.Printf("Subscribers file %s does not exist: subscriber accounts are off until it is created", abs)
-			} else {
-				log.Printf("Subscribers file cannot be read: %s (%v)", abs, err)
-			}
-		}
-		return nil, false
-	}
-	state := fmt.Sprintf("loaded: %x", sha256.Sum256(data))
-	entries, skipped := parseAccounts(decodeTokens(data))
-	if state != b.accounts.state {
-		b.accounts.state = state
-		log.Printf("Subscribers file loaded: %s (%d accounts, %d lines skipped)", abs, len(entries), skipped)
-	}
-	return entries[tok], true
+	return lookupFile(credFile{path: b.subsFile, accounts: true}, &b.accounts, tok)
 }
 
-// parseAccounts reads one account per line: <token> <account> [<topic1,topic2> | *]. The
-// topics may be left out, which means every topic. The first line that names a token wins.
-func parseAccounts(text string) (map[string]*TokenInfo, int) {
-	entries := map[string]*TokenInfo{}
+// parseAccounts reads the subscribers file: <secret> <account> [<topic1,topic2> | *]. The topics
+// may be left out, which means every topic. Comments and blank lines are ignored. A line with
+// fewer than two fields is skipped and counted.
+func parseAccounts(text string) ([]tokenLine, int) {
+	var out []tokenLine
 	skipped := 0
 	for _, line := range strings.Split(text, "\n") {
 		parts := strings.Fields(line)
-		if len(parts) == 0 {
+		if len(parts) == 0 || strings.HasPrefix(parts[0], "#") {
 			continue
 		}
-		if len(parts) < 2 || strings.HasPrefix(parts[0], "#") {
+		if len(parts) < 2 {
 			skipped++
 			continue
 		}
-		if _, dup := entries[parts[0]]; dup {
-			continue
-		}
-		ti := &TokenInfo{Publisher: parts[1]}
+		info := TokenInfo{Publisher: parts[1]}
 		if len(parts) >= 3 && parts[2] != "*" {
-			ti.Topics = map[string]bool{}
+			info.Topics = map[string]bool{}
 			for _, t := range strings.Split(parts[2], ",") {
-				ti.Topics[t] = true
+				info.Topics[t] = true
 			}
 		}
-		entries[parts[0]] = ti
+		out = append(out, tokenLine{secret: parts[0], info: info})
 	}
-	return entries, skipped
+	return out, skipped
 }
 
 // authAccount checks a subscriber token for a topic and returns the account's name.
@@ -229,6 +202,7 @@ func (p *posStore) forget(account, topic string) error {
 type topicStats struct {
 	Messages int
 	Newest   int64
+	Owner    string // the publisher that created the topic with "*", or ""
 }
 
 // scanTopics reads the stored topics without changing any file, so it is safe while a
@@ -275,7 +249,11 @@ func scanTopics(dataDir string) map[string]topicStats {
 				data = data[i+1:]
 			}
 		}
-		out[name] = topicStats{Messages: len(ids), Newest: newest}
+		owner := ""
+		if data, err := os.ReadFile(filepath.Join(dataDir, name, ownerName)); err == nil {
+			owner = strings.TrimSpace(string(data))
+		}
+		out[name] = topicStats{Messages: len(ids), Newest: newest, Owner: owner}
 	}
 	return out
 }

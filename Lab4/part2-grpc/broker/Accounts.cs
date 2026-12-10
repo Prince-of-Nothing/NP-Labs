@@ -1,21 +1,27 @@
-// Subscriber accounts and administration: optional extensions beyond the assignment.
-// This file is the same in both C# brokers (part1-http and part2-grpc).
+// Publisher tokens, subscriber accounts, topic ownership and administration: optional
+// extensions beyond the assignment. This file is the same in both C# brokers (part1-http
+// and part2-grpc).
 //
-// A plain subscriber needs no account and gets the messages published after it subscribes.
-// A subscriber that presents an account token gets, in addition, the messages it missed:
-// the broker keeps, per account and topic, the id of the last message the subscriber
-// acknowledged, and sends every later message first when the account subscribes again.
-// The position lives on the broker (broker-data/.positions/<account>.json), so the
-// subscriber needs no file and can continue from another computer.
+// Tokens and accounts are listed in two files, one entry per line:
+//     <secret> <publisher> <topic1,topic2>        the tokens file (publishers)
+//     <secret> <account> <topic1,topic2>          the subscribers file (accounts; * for every topic)
+// The secret is stored as a salted PBKDF2-HMAC-SHA256 hash, never as the token itself:
+//     pbkdf2-sha256$600000$<salt, base64>$<key, base64>
+// A plain-text token from an older file keeps working; "broker admin publishers hash" converts it.
+// In a publisher's list "*" means: may create topics that do not exist yet (see Ownership).
+// The files are read again at every use, so an edit takes effect without a restart.
 //
-// The accounts are listed in a file like the tokens file, one line per account:
-//     <token> <account> <topic1,topic2>      (or * for every topic)
-// The file is read again at every use, so an account can be added or removed while the
-// broker runs. "broker admin ..." (AdminCli below) edits the tokens file, the subscribers
-// file and the positions; it needs no network interface.
+// A subscriber that presents an account token gets, in addition, the messages it missed: the
+// broker keeps, per account and topic, the id of the last message the subscriber acknowledged,
+// and sends every later message first when the account subscribes again. The position lives on
+// the broker (broker-data/.positions/<account>.json), so the subscriber needs no file.
+//
+// "broker admin ..." (AdminCli below) edits the tokens file, the subscribers file and the
+// positions; it needs no network interface.
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -32,68 +38,168 @@ static class Lab4Names
     public static readonly Regex Token = new("^[A-Za-z0-9._~+/=-]{8,128}$");
 }
 
-class AccountInfo
+// The stored form of a secret (see the comment at the top of this file).
+static class Secrets
 {
-    public string Name;
-    public HashSet<string> Topics; // null: every topic
+    public const string Prefix = "pbkdf2-sha256$";
+    public const int Iterations = 600000; // the OWASP 2023 figure for PBKDF2-HMAC-SHA256
+    const int SaltBytes = 16;
+    const int KeyBytes = 32;
+
+    public static bool IsHashed(string stored) => stored.StartsWith(Prefix, StringComparison.Ordinal);
+
+    // A new random salt, then PBKDF2.
+    public static string Hash(string secret)
+    {
+        byte[] salt = RandomNumberGenerator.GetBytes(SaltBytes);
+        byte[] key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(secret), salt, Iterations, HashAlgorithmName.SHA256, KeyBytes);
+        return $"{Prefix}{Iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(key)}";
+    }
+
+    // A plain-text secret is compared as it is. A hash is derived again from the presented token
+    // with the stored salt and iteration count; the keys are compared in constant time. A malformed
+    // hash never matches.
+    public static bool Matches(string stored, string presented)
+    {
+        byte[] given = Encoding.UTF8.GetBytes(presented);
+        if (!IsHashed(stored))
+            return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(stored), given);
+        string[] parts = stored.Split('$');
+        if (parts.Length != 4) return false;
+        if (!int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int iter) || iter < 1000 || iter > 10000000)
+            return false;
+        try
+        {
+            byte[] salt = Convert.FromBase64String(parts[2]);
+            byte[] want = Convert.FromBase64String(parts[3]);
+            if (salt.Length == 0 || want.Length == 0) return false;
+            byte[] key = Rfc2898DeriveBytes.Pbkdf2(given, salt, iter, HashAlgorithmName.SHA256, want.Length);
+            return CryptographicOperations.FixedTimeEquals(key, want);
+        }
+        catch (FormatException) { return false; }
+    }
 }
 
-static class Accounts
+// One entry of the tokens file (Name = the publisher) or of the subscribers file (Name = the account).
+class CredLine
 {
-    static readonly object stateLock = new();
-    static string lastState = "";
+    public string Secret;
+    public string Name;
+    public HashSet<string> Topics; // topics by name; for an account null means every topic
+    public bool Create;            // a publisher whose list has "*": may create topics
+}
 
-    // Reads the subscribers file on every call and returns the account of the token (null when
-    // the token is not in the file). readable is false when the file cannot be read. A change of
-    // the file is logged once.
-    public static AccountInfo Lookup(string file, string token, out bool readable, Action<string> log)
+// Remembers which entry each presented token matched in one version of a file. Hashing takes
+// about 70 ms, so each token is hashed once per version; the cache is emptied as soon as the file
+// changes, so an edit, a rotation or a removal takes effect at the next use.
+class CredCache
+{
+    public readonly object Lock = new();
+    public string State = "";
+    public Dictionary<string, CredLine> Verified = new();
+}
+
+static class CredFiles
+{
+    // Reads the text of one file. Returns the entries in file order and the number of malformed lines.
+    public static List<CredLine> Parse(string text, bool accounts, out int skipped)
+    {
+        var list = new List<CredLine>();
+        skipped = 0;
+        foreach (var line in text.Split('\n'))
+        {
+            var p = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length == 0 || p[0].StartsWith("#")) continue; // blank lines and comments
+            if (p.Length < (accounts ? 2 : 3)) { skipped++; continue; }
+            var c = new CredLine { Secret = p[0], Name = p[1] };
+            if (accounts)
+            {
+                if (p.Length >= 3 && p[2] != "*") c.Topics = new HashSet<string>(p[2].Split(','));
+            }
+            else
+            {
+                c.Topics = new HashSet<string>();
+                foreach (var t in p[2].Split(','))
+                {
+                    if (t == "*") c.Create = true;
+                    else if (t.Length > 0) c.Topics.Add(t);
+                }
+            }
+            list.Add(c);
+        }
+        return list;
+    }
+
+    // Finds the entry of a token in a file. readable is false when the file cannot be read at all.
+    // A change of the file, or of whether it can be read, is written to the log once.
+    public static CredLine Lookup(string file, bool accounts, CredCache cache, string token, out bool readable, Action<string> log)
     {
         string abs = Path.GetFullPath(file);
+        string label = accounts ? "Subscribers file" : "Tokens file";
         string text;
         try { text = File.ReadAllText(file); }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         {
             readable = false;
-            string state = "unreadable:" + e.Message;
-            lock (stateLock)
+            string unreadable = "unreadable:" + e.Message;
+            lock (cache.Lock)
             {
-                if (state != lastState)
+                if (unreadable != cache.State)
                 {
-                    lastState = state;
-                    if (e is FileNotFoundException || e is DirectoryNotFoundException)
+                    cache.State = unreadable;
+                    cache.Verified = new Dictionary<string, CredLine>();
+                    if (accounts && (e is FileNotFoundException || e is DirectoryNotFoundException))
                         log($"Subscribers file {abs} does not exist: subscriber accounts are off until it is created");
                     else
-                        log($"Subscribers file cannot be read: {abs} ({e.Message})");
+                        log($"{label} cannot be read: {abs} ({e.Message}). Publishes are refused until it can be read.");
                 }
             }
             return null;
         }
         readable = true;
-        var seen = new HashSet<string>();
-        AccountInfo found = null;
-        int entries = 0, skipped = 0;
-        foreach (var line in text.Split('\n'))
+        var lines = Parse(text, accounts, out int skipped);
+        int plain = lines.Count(l => !Secrets.IsHashed(l.Secret));
+        string state = "loaded:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+        lock (cache.Lock)
         {
-            var p = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-            if (p.Length == 0) continue;
-            if (p.Length < 2 || p[0].StartsWith("#")) { skipped++; continue; }
-            if (!seen.Add(p[0])) continue; // the first line that names a token wins
-            entries++;
-            if (p[0] != token) continue;
-            found = new AccountInfo { Name = p[1] };
-            if (p.Length >= 3 && p[2] != "*") found.Topics = new HashSet<string>(p[2].Split(','));
-        }
-        lock (stateLock)
-        {
-            string state = "loaded:" + text;
-            if (state != lastState)
+            if (state != cache.State)
             {
-                lastState = state;
-                log($"Subscribers file loaded: {abs} ({entries} accounts, {skipped} lines skipped)");
+                cache.State = state;
+                cache.Verified = new Dictionary<string, CredLine>();
+                log($"{label} loaded: {abs} ({lines.Count} entries, {plain} in plain text, {skipped} lines skipped)");
+                if (plain > 0)
+                    log($"WARN {plain} plain-text token(s) in {abs}: run \"broker admin {(accounts ? "subscribers" : "publishers")} hash\" to store them hashed");
             }
+            if (cache.Verified.TryGetValue(key, out var known)) return known;
         }
-        return found;
+        foreach (var l in lines)
+        {
+            if (!Secrets.Matches(l.Secret, token)) continue;
+            lock (cache.Lock)
+                if (cache.State == state) cache.Verified[key] = l;
+            return l;
+        }
+        return null;
     }
+}
+
+static class Publishers
+{
+    static readonly CredCache cache = new();
+
+    // The publisher of a token in the tokens file (null when the token is not in the file).
+    public static CredLine Lookup(string tokensFile, string token, out bool readable, Action<string> log) =>
+        CredFiles.Lookup(tokensFile, false, cache, token, out readable, log);
+}
+
+static class Accounts
+{
+    static readonly CredCache cache = new();
+
+    // The account of a token in the subscribers file (null when the token is not in the file).
+    public static CredLine Lookup(string subsFile, string token, out bool readable, Action<string> log) =>
+        CredFiles.Lookup(subsFile, true, cache, token, out readable, log);
 
     // The token of an "Authorization: Bearer <token>" value, or null.
     public static string BearerToken(string value)
@@ -105,6 +211,72 @@ static class Accounts
         return tok.Length == 0 ? null : tok;
     }
 }
+
+// What a token may do with a topic.
+enum Access { Denied, Allowed, Create }
+
+// Topic creation and ownership: a topic is created by its first publish. Its name may be
+// listed in the publisher's line, in which case it has no owner (as in the assignment). Or the
+// publisher's line lists "*": the topic may be any new name, and the publisher that creates it
+// becomes its owner. The owner is written to broker-data/<topic>/owner.txt, so it survives a
+// restart. For a topic that exists, the token must be listed for it or belong to its owner.
+static class Ownership
+{
+    public const string FileName = "owner.txt";
+
+    // The decision. It changes nothing: owner is the topic's owner ("" for none) and exists
+    // tells whether the topic exists (it has an owner or a folder).
+    public static Access Decide(CredLine token, string topic, string owner, bool exists)
+    {
+        if (!Lab4Names.ValidTopic(topic)) return Access.Denied;
+        if (exists)
+            return token.Topics.Contains(topic) || (owner != "" && owner == token.Name) ? Access.Allowed : Access.Denied;
+        if (token.Topics.Contains(topic)) return Access.Allowed;
+        return token.Create ? Access.Create : Access.Denied;
+    }
+
+    public static bool FolderExists(string dataDir, string topic) => Directory.Exists(Path.Combine(dataDir, topic));
+
+    // The owner of a topic from its folder: "" when there is none. Throws IOException when the file is
+    // unreadable or does not hold a publisher name.
+    public static string LoadOwner(string dataDir, string topic)
+    {
+        string path = Path.Combine(dataDir, topic, FileName);
+        if (!File.Exists(path)) return "";
+        string owner = File.ReadAllText(path).Trim();
+        if (!Lab4Names.Name.IsMatch(owner)) throw new IOException($"{FileName} holds \"{owner}\", which is not a publisher name");
+        return owner;
+    }
+
+    // Makes the folder and the owner file. Throws TopicTakenException when the folder already exists.
+    // Nothing is left behind when the owner file cannot be written.
+    public static void Create(string dataDir, string topic, string publisher)
+    {
+        string dir = Path.Combine(dataDir, topic);
+        Directory.CreateDirectory(dataDir);
+        if (Directory.Exists(dir)) throw new TopicTakenException();
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string path = Path.Combine(dir, FileName);
+            string tmp = path + ".tmp";
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                byte[] data = new UTF8Encoding(false).GetBytes(publisher + "\n");
+                fs.Write(data, 0, data.Length);
+                fs.Flush(true);
+            }
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception)
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+            throw;
+        }
+    }
+}
+
+class TopicTakenException : Exception { public TopicTakenException() : base("the topic belongs to another publisher") { } }
 
 // The positions of the accounts: for each account a small JSON file with the id of the last
 // acknowledged message per topic. Every write goes through a temporary file.
@@ -177,9 +349,9 @@ static class Positions
     // What the data folder says about each topic, read without changing any file, so it is
     // safe while a broker runs: the snapshot messages.json and the journal are read, and a last
     // journal line that is not complete yet is ignored.
-    public static Dictionary<string, (int Messages, long Newest)> ScanTopics(string dataDir)
+    public static Dictionary<string, (int Messages, long Newest, string Owner)> ScanTopics(string dataDir)
     {
-        var result = new Dictionary<string, (int, long)>();
+        var result = new Dictionary<string, (int Messages, long Newest, string Owner)>();
         if (!Directory.Exists(dataDir)) return result;
         foreach (var dir in Directory.GetDirectories(dataDir))
         {
@@ -226,7 +398,13 @@ static class Positions
                 }
             }
             catch (IOException) { }
-            result[name] = (ids.Count, newest);
+            string owner = "";
+            try
+            {
+                owner = Ownership.LoadOwner(dataDir, name);
+            }
+            catch (IOException) { }
+            result[name] = (ids.Count, newest, owner);
         }
         return result;
     }
@@ -239,11 +417,15 @@ static class AdminCli
   broker admin [--tokens FILE] [--subscribers FILE] [--data DIR] <group> <command> [arguments]
 
   publishers list [--full]
-  publishers add <name> <topic1,topic2> [token]   a random token is made when none is given
+  publishers add <name> <topic1,topic2|*> [token] a random token is made when none is given;
+                                                  ""*"" lets the publisher create new topics
   publishers remove <name>
   publishers grant <name> <topics>                allow more topics
   publishers revoke <name> <topics>               allow fewer topics
   publishers rotate <name>                        a new token; the old one stops working
+  publishers hash                                 store every plain-text token as a hash
+
+  Tokens are stored as salted PBKDF2-SHA256 hashes. The token is printed once, when it is made.
 
   subscribers list [--full]                       accounts, topics and stored positions
   subscribers add <name> [<topics>|*] [token]     an account: its position is kept by the broker
@@ -251,8 +433,9 @@ static class AdminCli
   subscribers grant|revoke|rotate <name> ...      as for publishers
   subscribers rewind <name> <topic> <id>          the next subscribe sends the messages after <id>
   subscribers reset <name> [topic]                forget the position: the next subscribe starts from now
+  subscribers hash                                store every plain-text secret as a hash
 
-  topics                                          the topics on disk: messages and newest id
+  topics                                          the topics on disk: messages, newest id and owner
 
 Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subscribers.txt
 (or SUBSCRIBERS_FILE), --data broker-data";
@@ -294,6 +477,7 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
             File.Move(tmp, Path, overwrite: true);
         }
 
+        // minFields is 3 for publishers (a list that may hold "*") and 2 for accounts (a lone "*" is every topic).
         public List<Entry> Entries(int minFields)
         {
             var list = new List<Entry>();
@@ -302,7 +486,7 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
                 var p = Lines[i].Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
                 if (p.Length < minFields || p[0].StartsWith("#")) continue;
                 var e = new Entry { Line = i, Token = p[0], Name = p[1] };
-                if (p.Length >= 3 && p[2] != "*") e.Topics = p[2].Split(',').ToList();
+                if (p.Length >= 3 && (minFields == 3 || p[2] != "*")) e.Topics = p[2].Split(',').ToList();
                 list.Add(e);
             }
             return list;
@@ -314,8 +498,8 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
     class Entry
     {
         public int Line;
-        public string Token, Name;
-        public List<string> Topics; // null: every topic
+        public string Token, Name; // Token is the stored secret: a hash, or a plain-text token from an older file
+        public List<string> Topics; // null: every topic (accounts only)
         public string TopicText => Topics == null ? "*" : string.Join(",", Topics);
         public string LineText => $"{Token} {Name} {TopicText}";
     }
@@ -325,16 +509,27 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
         return prefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
     }
 
-    static string Mask(string token, bool full) => full || token.Length <= 8 ? token : token.Substring(0, 8) + "...";
-
-    // "grades,news" checked and without duplicates; null for * when it is allowed
-    static List<string> ParseTopics(string s, bool allowStar)
+    // What the list shows of a stored secret: a hash is "hashed"; a plain-text token is masked.
+    static string ShownToken(string stored, bool full)
     {
-        if (s == "*" && allowStar) return null;
+        if (Secrets.IsHashed(stored)) return "hashed";
+        return (full || stored.Length <= 8 ? stored : stored.Substring(0, 8) + "...") + " (plain text)";
+    }
+
+    // "grades,news" checked and without duplicates. For an account (isSub) a lone "*" is every topic,
+    // which is returned as null. For a publisher "*" may be one of the items: it lets it create topics.
+    static List<string> ParseTopics(string s, bool isSub)
+    {
+        if (s == "*" && isSub) return null;
         var list = new List<string>();
         foreach (var raw in s.Split(','))
         {
             string t = raw.Trim();
+            if (t == "*" && !isSub)
+            {
+                if (!list.Contains(t)) list.Add(t);
+                continue;
+            }
             if (!Lab4Names.ValidTopic(t))
                 throw new AdminError($"\"{t}\" is not a topic name (letters, digits, '-' and '_', 1 to 64 characters)");
             if (!list.Contains(t)) list.Add(t);
@@ -384,9 +579,10 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
             if (rest[0] == "topics")
             {
                 var stats = Positions.ScanTopics(dataDir);
-                var rows = new List<string[]> { new[] { "TOPIC", "MESSAGES", "NEWEST ID" } };
+                var rows = new List<string[]> { new[] { "TOPIC", "MESSAGES", "NEWEST ID", "OWNER" } };
                 foreach (var name in stats.Keys.OrderBy(n => n, StringComparer.Ordinal))
-                    rows.Add(new[] { name, stats[name].Messages.ToString(), stats[name].Newest.ToString() });
+                    rows.Add(new[] { name, stats[name].Messages.ToString(), stats[name].Newest.ToString(),
+                                     stats[name].Owner == "" ? "-" : stats[name].Owner });
                 Table(rows);
                 return 0;
             }
@@ -410,6 +606,7 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
                 case "grant":
                 case "revoke": Topics(lf, minFields, isSub, cmd, a); break;
                 case "rotate": Rotate(lf, minFields, prefix, a); break;
+                case "hash": Hash(lf, minFields, isSub); break;
                 case "rewind": Rewind(lf, minFields, isSub, dataDir, a); break;
                 case "reset": Reset(lf, minFields, isSub, dataDir, a); break;
                 default: Console.WriteLine(Usage); return 2;
@@ -431,7 +628,7 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
         rows.Add(isSub ? new[] { "ACCOUNT", "TOPICS", "TOKEN", "POSITIONS" } : new[] { "PUBLISHER", "TOPICS", "TOKEN" });
         foreach (var e in entries)
         {
-            if (!isSub) { rows.Add(new[] { e.Name, e.TopicText, Mask(e.Token, full) }); continue; }
+            if (!isSub) { rows.Add(new[] { e.Name, e.TopicText, ShownToken(e.Token, full) }); continue; }
             string text = "-";
             try
             {
@@ -449,7 +646,7 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
                 }
             }
             catch (IOException) { text = "unreadable"; }
-            rows.Add(new[] { e.Name, e.TopicText, Mask(e.Token, full), text });
+            rows.Add(new[] { e.Name, e.TopicText, ShownToken(e.Token, full), text });
         }
         Table(rows);
         if (entries.Count == 0) Console.WriteLine("(none)");
@@ -460,7 +657,7 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
     {
         string kind = isSub ? "account" : "publisher";
         if (a.Length < 1 || (!isSub && a.Length < 2) || a.Length > 3)
-            throw new AdminError(isSub ? "usage: subscribers add <name> [<topics>|*] [token]" : "usage: publishers add <name> <topic1,topic2> [token]");
+            throw new AdminError(isSub ? "usage: subscribers add <name> [<topics>|*] [token]" : "usage: publishers add <name> <topic1,topic2|*> [token]");
         string name = a[0];
         if (!Lab4Names.Name.IsMatch(name))
             throw new AdminError($"\"{name}\" is not a name (letters, digits, '-' and '_', 1 to 32 characters)");
@@ -476,12 +673,12 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
         foreach (var e in lf.Entries(minFields))
         {
             if (e.Name == name) throw new AdminError($"{kind} \"{name}\" already exists (use grant, revoke or rotate)");
-            if (e.Token == token) throw new AdminError($"that token is already used by \"{e.Name}\"");
+            if (Secrets.Matches(e.Token, token)) throw new AdminError($"that token is already used by \"{e.Name}\"");
         }
-        var entry = new Entry { Token = token, Name = name, Topics = topics };
+        var entry = new Entry { Token = Secrets.Hash(token), Name = name, Topics = topics };
         lf.Lines.Add(entry.LineText);
         lf.Save();
-        Console.WriteLine($"Added {kind} {name}, topics {entry.TopicText}\nToken: {token}");
+        Console.WriteLine($"Added {kind} {name}, topics {entry.TopicText}\nToken: {token}\n(the token is stored as a hash; it is shown only now)");
     }
 
     static void Remove(LineFile lf, int minFields, bool isSub, string dataDir, string[] a)
@@ -535,10 +732,27 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
         var found = lf.Find(minFields, a[0]);
         if (found.Count == 0) throw new AdminError($"no such name: \"{a[0]}\"");
         var e = found[0];
-        e.Token = NewToken(prefix);
+        string token = NewToken(prefix);
+        e.Token = Secrets.Hash(token);
         lf.Lines[e.Line] = e.LineText;
         lf.Save();
-        Console.WriteLine($"New token for {e.Name}: {e.Token}\n(the old token no longer works)");
+        Console.WriteLine($"New token for {e.Name}: {token}\n(the token is stored as a hash; the old token no longer works)");
+    }
+
+    // Stores every plain-text secret of the file as a hash. The token itself does not change, so
+    // clients keep working.
+    static void Hash(LineFile lf, int minFields, bool isSub)
+    {
+        int n = 0;
+        foreach (var e in lf.Entries(minFields))
+        {
+            if (Secrets.IsHashed(e.Token)) continue;
+            e.Token = Secrets.Hash(e.Token);
+            lf.Lines[e.Line] = e.LineText;
+            n++;
+        }
+        if (n > 0) lf.Save();
+        Console.WriteLine($"{n} {(isSub ? "subscriber secret(s)" : "publisher token(s)")} stored as hashes");
     }
 
     static void Rewind(LineFile lf, int minFields, bool isSub, string dataDir, string[] a)

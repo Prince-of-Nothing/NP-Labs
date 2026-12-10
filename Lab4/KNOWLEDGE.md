@@ -22,8 +22,10 @@ topic.
 | `GET /topics` | 200 OK, topics + sizes |
 | `POST /topics/{topic}/ack` | 204; optional extension for subscriber accounts (see below), not part of the lab's table |
 
-- Tokens file lines: `<token> <publisher> <topic1,topic2>`.
-- Missing/unknown token → 401 + `WWW-Authenticate: Bearer`; wrong topic → 403.
+- Tokens file lines: `<secret> <publisher> <topic1,topic2>`. The secret is a salted PBKDF2 hash of the
+  token (see "How are the tokens stored" below); an older plain-text file still works.
+- Missing/unknown token → 401 + `WWW-Authenticate: Bearer`; a topic the token may not use → 403. A publisher
+  whose line lists `*` may create a new topic and then owns it (see "Why does `*` let a publisher create topics").
 - Persistence: `broker-data/<topic>/messages.journal` gets one line per accepted message,
   flushed before the answer; `messages.json` is a snapshot rewritten through `.tmp` and renamed
   every 100 messages; ids resume from max(id)+1 after replaying the journal.
@@ -47,14 +49,21 @@ service Broker {
 
 ## Verified
 
-- Two publishers, one topic: 20 messages, ids 1–20 unique, all delivered, no loss.
-- Two subscribers: both receive every message, in order.
-- Subscriber gone: removed, delivery to the others continues.
-- Restart: stored messages still there, next id continues (1,2 → restart → 3).
-- HTTP auth 401/403/202; gRPC Unauthenticated/PermissionDenied/OK.
-- Go and C# interoperate: Go publisher/subscriber against the C# broker and
-  C# publisher/subscriber against the Go broker; `ListTopics` returns sizes on
-  both brokers.
+Round 6, on the Windows PC (Windows 11, Go 1.27.4, .NET SDK 10.0.404), with the code of this round:
+
+- `Lab4/tests/lab4_suite.py`: **266 of 266 checks pass**. The checks cover the admin CLI (both brokers print the same
+  lists), the HTTP input rules and robustness, two publishers into one topic (HTTP and gRPC), a stalled subscriber,
+  accounts with every broker and client pair, topic creation and ownership (HTTP and gRPC, both brokers, including a
+  race and a restart), and hashed secrets (each broker reads the file written by the other language's admin, and
+  plain-text tokens still work until `hash` converts them). The 408 check runs on both HTTP brokers. The suite needed a
+  small signal shim for Windows (Ctrl+Break for Ctrl+C, a kill for SIGTERM, NtSuspendProcess for SIGSTOP); its checks are
+  the same as on Linux. It has not been run on Linux since the hashing and creation phases were added.
+- `run-lab4.cmd demo both` (PowerShell runner): **44 of 44 PASS**, HTTP and gRPC, with the live token edits done
+  through the admin command.
+- `run-lab4.sh demo both` under Git Bash on the same PC (the bash runner's Windows path): 44 of 44 PASS, exit 0.
+- All six C# projects build with 0 warnings and 0 errors; `gofmt` and `go vet` are clean for both Go modules.
+
+Earlier rounds (Linux, round 5 and before) are described in the README and in the git history of this file.
 
 ## Why these choices
 
@@ -137,8 +146,8 @@ command of each broker: `publishers list|add|remove|grant|revoke|rotate`, `subsc
 `rewind|reset`, and `topics`. It edits `tokens.txt` and `subscribers.txt` (and the positions) on the server, line by
 line, keeping comments and line endings, and the running broker reads the files at every use, so there is no
 restart. It is deliberately not a network API: the HTTP table and the gRPC contract of the lab stay as they are, and
-a person who can run the command on the broker's machine can already edit the files. Tokens are shown masked
-(8 characters) unless `--full` is given.
+a person who can run the command on the broker's machine can already edit the files. Tokens are stored as hashes, so `list` shows
+`hashed`; a new token is shown once, when it is made.
 
 **Slow subscriber.** Each subscriber has its own queue. Delivery only appends to the
 queues, so it never waits for a client, and one slow client cannot hold up the others.
@@ -153,6 +162,49 @@ resumes stays connected until its connection fails.
 topic not allowed". gRPC uses `Unauthenticated` and `PermissionDenied` for the
 same two cases.
 
+**How are the tokens stored, and why?** (round 6, beyond the assignment) A token is a secret that the client sends;
+the broker only has to recognise it. So the file keeps a PBKDF2-HMAC-SHA256 hash of it: `pbkdf2-sha256$600000$<salt>$<key>`,
+with a random 16-byte salt per line and 600 000 iterations (the OWASP 2023 figure). If the file is read by someone else,
+each guess costs 600 000 iterations. The admin commands print a new token once and store only its hash. The broker derives
+the key again from the presented token with the line's salt and iteration count, and compares the two keys in constant
+time (`subtle.ConstantTimeCompare` in Go, `CryptographicOperations.FixedTimeEquals` in C#). Both brokers use the same format,
+so a file written by either language's admin is read by the other; the suite checks both directions.
+
+**Why PBKDF2 and not SHA-256, bcrypt or argon2?** A fast hash such as plain SHA-256 can be tried with billions of guesses
+a second, which is only acceptable for random tokens of 128 bits, and the lab's sample tokens are short and readable. PBKDF2
+is in the standard library of both languages (Go `crypto/pbkdf2`, since Go 1.24, and .NET `Rfc2898DeriveBytes.Pbkdf2`).
+bcrypt and argon2 are not in either standard library, so the two brokers would need a third-party package each.
+
+**What does a publish cost?** One derivation per hashed line that is checked: about 70 ms per line on the Go broker here.
+The first publish with a token, for one version of the file, pays that; the broker then remembers the match in memory,
+keyed by the SHA-256 of the presented token, until the file changes. An **unknown** token is checked against every hashed
+line on every request. That is the honest limit of this design: a client can make the broker spend about 70 ms per line
+per request. A production broker would store a public key id with each line, so one line is checked per request.
+
+**Do a rotation or a removal take effect at once?** Yes. The file is read at every publish, and the memory of verified
+tokens is emptied as soon as the file changes, so the old token gets 401 at its next publish (the suite checks it).
+
+**Why does `*` let a publisher create topics, and who owns them?** The assignment names topics in the publisher's line. Without
+`*` nothing changes: a publisher can use the topics it lists, and a listed topic is created by its first message, with no
+owner. A line with `*` lets its publisher create any new topic name. The publisher that creates it becomes the owner: the
+owner is written to `broker-data/<topic>/owner.txt`, so the right survives a restart, and it is the publisher's name, not the
+token, so a rotation keeps it. Ownership gives the right to publish to that one topic and nothing else; for a topic that
+already exists, the token must be listed for it or be its owner. Two creators racing for one new name are serialized by a
+lock in the broker: one creates it and the other gets 403 (the suite checks it). The admin decides who may create topics
+(only the lines with `*`), which is the reading we chose for "may create"; a token holder cannot create topics by itself.
+
+**What did the 408 need on the C# broker?** `HttpListener` gives no deadline for reading a request body. The body is now
+read on a worker task, and if it is not complete within 30 seconds the broker answers 408 with `Connection: close`; the
+worker ends when the connection closes. Tested with a socket that sends the headers and then stops: the 408 arrives after
+30 seconds, and the next publish is accepted.
+
+**How do the runners work on Linux, macOS and Windows?** One script for each system, the same commands: `run-lab4.sh` and
+`run-lab4.ps1` (started by `run-lab4.cmd`, which sets the execution policy for that one run). Each script finds its own
+folder, builds the six Go programs for the computer into `dist/<system>-<processor>` (`linux-amd64`, `linux-arm64`,
+`darwin-arm64`, `windows-amd64`, ...), copies the sample tokens and accounts into its work folder on the first run, and never
+overwrites a file that exists. The demo writes its own tokens and stores them as hashes with `publishers hash`. Nothing is
+installed; Go is the one requirement.
+
 ## Robustness (round 5)
 
 Checked against the lab's "errors are logged, the broker never crashes": malformed or missing bodies are 400
@@ -161,11 +213,13 @@ Checked against the lab's "errors are logged, the broker never crashes": malform
 die on one of those: an unhandled `NullReferenceException` in `HttpListener` when it read the client address of a
 connection that was already gone; fixed and tested with 800 aborted connections), Ctrl+C stops a broker with a
 log line and exit code 0, a port already in use ends it with an error line and exit code 1. All writes of
-snapshots, the journal and positions are flushed to disk. The Go HTTP broker also times out a publisher that is
-too slow sending its body (408) without limiting the open subscriber streams.
+snapshots, the journal and positions are flushed to disk. Both HTTP brokers time out a publisher that is too slow
+sending its body: 408 after 30 seconds, with `Connection: close`, and the open subscriber streams are not limited.
+The C# broker reads the body on a worker task with that deadline.
 
 ## Layout
 
+- `tests/lab4_suite.py` (the automated checks), `run-lab4.sh`, `run-lab4.ps1`, `run-lab4.cmd` (the runners, in the repository root)
 - `part1-http/broker`, `part1-http/publisher`, `part1-http/subscriber`
 - `part1-http/go/{broker,publisher,subscriber}`
 - `part2-grpc/broker`, `part2-grpc/publisher`, `part2-grpc/subscriber`
@@ -178,7 +232,7 @@ too slow sending its body (408) without limiting the open subscriber streams.
   or without a BOM, or UTF-16 (Windows PowerShell 5 `>`); the Go brokers decode both. A read
   error (file missing in the folder the broker started from, a lock, a folder with that name)
   refuses every publish and is logged once. Each broker logs the full path at startup and a
-  line when the content changes. Go and C# brokers were both tested after this change (C# on Linux, .NET 10.0.115, not on Windows).
+  line when the content changes. Go and C# brokers were both tested after this change (C# on Linux, .NET 10.0.115; the round 6 suite also passed on Windows with .NET 10.0.404).
 - Subscribers take `topic` or `topic1,topic2`: one stream per topic, output `[topic] sender: body`. An optional third argument (a name) turns on the catch-up described above; an optional fourth (an account token) uses the broker-side position instead (`-` as the name means none).
 - A token is always required: with no `tokens.txt`, every publish gets 401. The
   broker records the **token owner** as the sender,

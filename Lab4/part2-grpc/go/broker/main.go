@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -93,8 +94,9 @@ type Topic struct {
 	NextID    int64
 	Messages  []MessageRec
 	Subs      map[*subscriber]struct{}
-	loadErr   error // set when messages.json could not be read; publishes are refused
-	journaled int   // messages in the journal not yet folded into messages.json
+	loadErr   error  // set when messages.json could not be read; publishes are refused
+	journaled int    // messages in the journal not yet folded into messages.json
+	Owner     string // the publisher that created the topic with "*", or "" (ownership.go)
 	mu        sync.Mutex
 	pubMu     sync.Mutex
 }
@@ -113,9 +115,10 @@ type Broker struct {
 
 	// tokens and accounts remember the last state of the tokens file and of the
 	// subscribers file written to the log.
-	tokens   tokenCache
-	accounts tokenCache
-	pos      *posStore // positions of the subscriber accounts
+	tokens   credCache
+	accounts credCache
+	createMu sync.Mutex // one topic is created at a time (ownership.go)
+	pos      *posStore  // positions of the subscriber accounts
 }
 
 // validTopic: letters, digits, '-' and '_', 1 to 64 characters. A topic name is
@@ -166,6 +169,12 @@ func (b *Broker) load() {
 				}
 			}
 		}
+		owner, err := loadOwner(b.dataDir, name)
+		if err != nil && t.loadErr == nil {
+			t.loadErr = err
+			log.Printf("ERROR topic=%s: %v; publishes to this topic are refused until the file is repaired", name, err)
+		}
+		t.Owner = owner
 		b.replayJournal(t)
 		b.topics[name] = t
 	}
@@ -353,14 +362,15 @@ func peerAddr(ctx context.Context) string {
 	return "unknown"
 }
 
-// authorize requires the token in the "authorization" metadata on every publish and
-// returns the token's publisher. With no tokens file no token can match, so every
-// publish is refused (fail closed).
-func (b *Broker) authorize(ctx context.Context, topic string) (string, error) {
+// authorize requires the token in the "authorization" metadata on every publish. It returns
+// the token's entry and what the token may do with the topic (ownership.go). An unknown
+// token is Unauthenticated; a topic the token may not use is PermissionDenied. With no tokens
+// file no token can match, so every publish is refused (fail closed).
+func (b *Broker) authorize(ctx context.Context, topic string) (*TokenInfo, access, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	vals := md.Get("authorization")
 	if len(vals) == 0 || strings.TrimSpace(vals[0]) == "" {
-		return "", status.Error(codes.Unauthenticated, "missing token")
+		return nil, accessDenied, status.Error(codes.Unauthenticated, "missing token")
 	}
 	tok := strings.TrimSpace(vals[0])
 	if strings.HasPrefix(strings.ToLower(tok), "bearer ") {
@@ -368,24 +378,26 @@ func (b *Broker) authorize(ctx context.Context, topic string) (string, error) {
 	}
 	ti, readable := b.lookupToken(tok)
 	if !readable {
-		return "", status.Error(codes.Unauthenticated, "tokens file unreadable")
+		return nil, accessDenied, status.Error(codes.Unauthenticated, "tokens file unreadable")
 	}
 	if ti == nil {
-		return "", status.Error(codes.Unauthenticated, "unknown token")
+		return nil, accessDenied, status.Error(codes.Unauthenticated, "unknown token")
 	}
-	if !ti.Topics[topic] {
-		return "", status.Error(codes.PermissionDenied, "topic not allowed")
+	acc := b.accessTo(ti, topic)
+	if acc == accessDenied {
+		return nil, accessDenied, status.Error(codes.PermissionDenied, "topic not allowed")
 	}
-	return ti.Publisher, nil
+	return ti, acc, nil
 }
 
 func (b *Broker) Publish(ctx context.Context, req *pb.PublishRequest) (*pb.PublishReply, error) {
 	client := peerAddr(ctx)
-	owner, err := b.authorize(ctx, req.Topic)
+	ti, acc, err := b.authorize(ctx, req.Topic)
 	if err != nil {
 		log.Printf("Publish rejected topic=%s from %s: %v", req.Topic, client, err)
 		return nil, err
 	}
+	owner := ti.Publisher
 	if !validTopic.MatchString(req.Topic) {
 		log.Printf("Publish rejected: invalid topic name %q from %s", req.Topic, client)
 		return nil, status.Error(codes.InvalidArgument, "invalid topic name")
@@ -393,6 +405,19 @@ func (b *Broker) Publish(ctx context.Context, req *pb.PublishRequest) (*pb.Publi
 	if strings.TrimSpace(req.Body) == "" {
 		log.Printf("Publish rejected topic=%s from %s: message without a body", req.Topic, client)
 		return nil, status.Error(codes.InvalidArgument, "message without a body")
+	}
+
+	if acc == accessCreate {
+		// the publisher may create topics and this name is free: it becomes the topic's owner
+		if err := b.createTopic(req.Topic, owner); err != nil {
+			if errors.Is(err, errTopicTaken) {
+				log.Printf("Publish rejected topic=%s from %s: the topic belongs to another publisher", req.Topic, client)
+				return nil, status.Error(codes.PermissionDenied, "topic not allowed")
+			}
+			log.Printf("Publish failed (topic not created) topic=%s from %s: %v", req.Topic, client, err)
+			return nil, status.Error(codes.Internal, "could not create the topic")
+		}
+		log.Printf("Topic created topic=%s owner=%s from %s", req.Topic, owner, client)
 	}
 
 	t := b.topic(req.Topic)

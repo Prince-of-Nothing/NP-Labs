@@ -1,0 +1,8 @@
+# Publisher tokens: one line per publisher, <secret> <publisher> <topic1,topic2>.
+# The secret is a salted PBKDF2-SHA256 hash, never the token itself. The tokens that the
+# guided demo and the README use are tok-teacher (teacher) and tok-phone (phone).
+# Add a publisher with its own token, printed once:  broker admin publishers add <name> <topics> [token]
+# "*" in the topic list lets a publisher create topics that do not exist yet; it owns the topics it creates.
+# An older file with plain-text tokens still works; "broker admin publishers hash" stores them as hashes.
+pbkdf2-sha256$600000$oxDt9rU5Fjjkw9fdFmJVig==$X3FYBfqg4L3E8Dz5pnVGlHLykmVFSguTR1IecIcDkHo= teacher grades,news
+pbkdf2-sha256$600000$ruRLsXAnZ2vhHozw6UEnpA==$rbple+cjJBX65+aVeKGD/8ONIMdLK4GVOUrWRX8elcA= phone grades

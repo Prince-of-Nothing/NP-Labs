@@ -43,6 +43,7 @@ class Program
         public List<Message> Messages = new();
         public List<Subscriber> Subscribers = new();
         public string LoadError; // set when messages.json could not be read; publishes are refused
+        public string Owner = ""; // the publisher that created the topic with "*", or "" (Accounts.cs)
         public int Journaled; // lines in the journal not yet folded into messages.json
         public object Lock = new();
     }
@@ -165,6 +166,12 @@ class Program
                     topic.LoadError = e.Message;
                     Log($"ERROR topic={topicName}: cannot read {file} ({e.Message}); publishes to this topic are refused until the file is repaired or removed");
                 }
+            }
+            try { topic.Owner = Ownership.LoadOwner(dataDir, topicName); }
+            catch (IOException e)
+            {
+                topic.LoadError ??= e.Message;
+                Log($"ERROR topic={topicName}: {e.Message}; publishes to this topic are refused until the file is repaired");
             }
             if (topic.LoadError == null) ReplayJournal(topic);
             lock (TopicsLock) Topics[topicName] = topic;
@@ -311,7 +318,7 @@ class Program
             return;
         }
         string tok = auth.Substring("Bearer ".Length).Trim();
-        TokenInfo tokenInfo = LookupToken(tok, out bool tokensReadable);
+        CredLine tokenInfo = Publishers.Lookup(tokensFile, tok, out bool tokensReadable, Log);
         if (!tokensReadable)
         {
             res.StatusCode = 401;
@@ -328,11 +335,12 @@ class Program
             Log($"Publish unauthorized (unknown token) {client} topic={topicName}");
             return;
         }
-        if (!tokenInfo.Topics.Contains(topicName))
+        Access access = AccessTo(tokenInfo, topicName);
+        if (access == Access.Denied)
         {
             res.StatusCode = 403;
             WriteText(res, "");
-            Log($"Publish forbidden {client} topic={topicName} publisher={tokenInfo.Publisher}");
+            Log($"Publish forbidden {client} topic={topicName} publisher={tokenInfo.Name}");
             return;
         }
         if (req.ContentLength64 > MaxBody)
@@ -344,7 +352,16 @@ class Program
         }
 
         // read body: at most MaxBody bytes, also when the request has no Content-Length (chunked)
-        byte[] raw = ReadBody(req.InputStream, MaxBody);
+        byte[] raw = ReadBodyWithTimeout(req, MaxBody, out bool timedOut);
+        if (timedOut)
+        {
+            // the client stopped sending: 408, and the connection is closed after the reply
+            res.StatusCode = 408;
+            res.KeepAlive = false;
+            WriteText(res, "");
+            Log($"408 body not received in time topic={topicName} from {client}");
+            return;
+        }
         if (raw == null)
         {
             res.StatusCode = 413;
@@ -383,8 +400,29 @@ class Program
                 Log($"400 message without a body from {client} topic={topicName}");
                 res.StatusCode = 400; WriteText(res, ""); return;
             }
-            // The sender is the token's owner, not a client-supplied claim.
-            string sender = tokenInfo.Publisher;
+            if (access == Access.Create)
+            {
+                // the publisher may create topics and this name is free: it becomes the owner
+                CreateResult created = CreateTopic(topicName, tokenInfo.Name);
+                if (created == CreateResult.Taken)
+                {
+                    res.StatusCode = 403;
+                    WriteText(res, "");
+                    Log($"Publish forbidden {client} topic={topicName} publisher={tokenInfo.Name}: the topic belongs to another publisher");
+                    return;
+                }
+                if (created == CreateResult.Failed)
+                {
+                    res.StatusCode = 500;
+                    WriteText(res, "");
+                    Log($"Publish failed (topic not created) topic={topicName} from {client}");
+                    return;
+                }
+                if (created == CreateResult.Created) Log($"Topic created topic={topicName} owner={tokenInfo.Name} from {client}");
+            }
+
+            // The sender is the token's publisher, not a client-supplied claim.
+            string sender = tokenInfo.Name;
 
             var topic = GetOrCreateTopic(topicName);
             if (topic.LoadError != null)
@@ -445,7 +483,7 @@ class Program
     static string AccountOf(HttpListenerResponse res, string auth, string topicName, string client)
     {
         string tok = Accounts.BearerToken(auth);
-        AccountInfo info = tok == null ? null : Accounts.Lookup(subsFile, tok, out _, Log);
+        CredLine info = tok == null ? null : Accounts.Lookup(subsFile, tok, out _, Log);
         if (info == null)
         {
             res.StatusCode = 401;
@@ -516,6 +554,63 @@ class Program
     }
 
     // Reads the request body, at most limit bytes. Returns null when the body is longer.
+    // A publisher may take this long to send the body of a request (as in the Go broker).
+    static readonly TimeSpan BodyTimeout = TimeSpan.FromSeconds(30);
+
+    // Reads the body like ReadBody, but gives up after BodyTimeout: timedOut is then true, and
+    // the reader thread ends when the connection is closed.
+    static byte[] ReadBodyWithTimeout(HttpListenerRequest req, int limit, out bool timedOut)
+    {
+        var read = System.Threading.Tasks.Task.Run(() => ReadBody(req.InputStream, limit));
+        try
+        {
+            if (!read.Wait(BodyTimeout)) { timedOut = true; return null; }
+        }
+        catch (AggregateException e) when (e.InnerException != null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw();
+        }
+        timedOut = false;
+        return read.Result;
+    }
+
+    // What the token may do with the topic (Ownership in Accounts.cs). The owner is read from memory;
+    // a topic exists when it has an owner or a folder.
+    static Access AccessTo(CredLine token, string topicName)
+    {
+        string owner = "";
+        lock (TopicsLock)
+            if (Topics.TryGetValue(topicName, out var t)) owner = t.Owner;
+        bool exists = owner != "" || Ownership.FolderExists(dataDir, topicName);
+        return Ownership.Decide(token, topicName, owner, exists);
+    }
+
+    enum CreateResult { Created, SameOwner, Taken, Failed }
+    static readonly object CreateLock = new();
+
+    // Makes a new topic owned by the publisher. Taken: another publisher has the name already.
+    static CreateResult CreateTopic(string topicName, string publisher)
+    {
+        lock (CreateLock)
+        {
+            string owner = "";
+            lock (TopicsLock)
+                if (Topics.TryGetValue(topicName, out var known)) owner = known.Owner;
+            if (owner != "" || Ownership.FolderExists(dataDir, topicName))
+                return owner == publisher ? CreateResult.SameOwner : CreateResult.Taken;
+            try { Ownership.Create(dataDir, topicName, publisher); }
+            catch (TopicTakenException) { return CreateResult.Taken; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Log($"Cannot create topic {topicName}: {e.Message}");
+                return CreateResult.Failed;
+            }
+            Topic t = GetOrCreateTopic(topicName);
+            lock (TopicsLock) t.Owner = publisher;
+            return CreateResult.Created;
+        }
+    }
+
     static byte[] ReadBody(Stream input, int limit)
     {
         using var ms = new MemoryStream();
@@ -838,64 +933,6 @@ class Program
         if (added > 0) Log($"topic={topic.Name}: {added} messages restored from the journal");
     }
 
-    static readonly object tokenLock = new();
-    static string lastTokenState = "";
-
-    // Reads the tokens file on every call, so an edit takes effect at the next publish.
-    // Returns the token's entry, or null when the token is not in the file. readable is
-    // false when the file cannot be read at all. A change of the file, or of whether it
-    // can be read, is written to the log once.
-    static TokenInfo LookupToken(string token, out bool readable)
-    {
-        string abs = Path.GetFullPath(tokensFile);
-        string text;
-        try
-        {
-            // File.ReadAllText detects the UTF-8 and UTF-16 byte order marks that Windows tools write
-            text = File.ReadAllText(tokensFile);
-        }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-        {
-            readable = false;
-            string unreadable = "unreadable:" + e.Message;
-            lock (tokenLock)
-            {
-                if (unreadable != lastTokenState)
-                {
-                    lastTokenState = unreadable;
-                    Log($"Tokens file cannot be read: {abs} ({e.Message}). Publishes are refused until it can be read.");
-                }
-            }
-            return null;
-        }
-        readable = true;
-        // one entry per line: <token> <publisher> <topic1,topic2>; any white space separates the fields
-        var seen = new HashSet<string>();
-        TokenInfo found = null;
-        int entries = 0, skipped = 0;
-        foreach (var line in text.Split('\n'))
-        {
-            var parts = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 0) continue;
-            if (parts.Length < 3) { skipped++; continue; }
-            if (!seen.Add(parts[0])) continue; // the first line that names a token wins
-            entries++;
-            if (parts[0] == token)
-                found = new TokenInfo { Publisher = parts[1], Topics = new List<string>(parts[2].Split(',')) };
-        }
-        string loaded = "loaded:" + text;
-        lock (tokenLock)
-        {
-            if (loaded != lastTokenState)
-            {
-                lastTokenState = loaded;
-                Log($"Tokens file loaded: {abs} ({entries} tokens, {skipped} lines skipped)");
-            }
-        }
-        return found;
-    }
-
-    class TokenInfo { public string Publisher; public List<string> Topics; }
 
     static void WriteJson(HttpListenerResponse res, int status, object obj)
     {

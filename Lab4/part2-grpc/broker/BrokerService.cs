@@ -45,6 +45,7 @@ public class BrokerService : Broker.Broker.BrokerBase
         public List<MessageRec> Messages = new();
         public List<Sub> Subscribers = new();
         public string LoadError; // set when messages.json could not be read; publishes are refused
+        public string Owner = ""; // the publisher that created the topic with "*", or "" (Accounts.cs)
         public int Journaled; // lines in the journal not yet folded into messages.json
         public object Lock = new();
     }
@@ -85,6 +86,12 @@ public class BrokerService : Broker.Broker.BrokerBase
                     topic.LoadError = e.Message;
                     Log($"ERROR topic={name}: cannot read {file} ({e.Message}); publishes to this topic are refused until the file is repaired or removed");
                 }
+            }
+            try { topic.Owner = Ownership.LoadOwner(dataDir, name); }
+            catch (IOException e)
+            {
+                topic.LoadError ??= e.Message;
+                Log($"ERROR topic={name}: {e.Message}; publishes to this topic are refused until the file is repaired");
             }
             if (topic.LoadError == null) ReplayJournal(topic);
             lock (TopicsLock) Topics[name] = topic;
@@ -129,12 +136,22 @@ public class BrokerService : Broker.Broker.BrokerBase
         if (string.IsNullOrWhiteSpace(token)) throw Refuse(StatusCode.Unauthenticated, "missing token", topicName, peer);
         token = token.Trim();
         if (token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) token = token.Substring(7).Trim();
-        TokenInfo ti = LookupToken(token, out bool tokensReadable);
+        CredLine ti = Publishers.Lookup(tokensFile, token, out bool tokensReadable, Log);
         if (!tokensReadable) throw Refuse(StatusCode.Unauthenticated, "tokens file unreadable", topicName, peer);
         if (ti == null) throw Refuse(StatusCode.Unauthenticated, "unknown token", topicName, peer);
-        if (!ti.Topics.Contains(topicName)) throw Refuse(StatusCode.PermissionDenied, "topic not allowed", topicName, peer);
+        Access access = AccessTo(ti, topicName);
+        if (access == Access.Denied) throw Refuse(StatusCode.PermissionDenied, "topic not allowed", topicName, peer);
         if (!ValidTopic(topicName)) throw Refuse(StatusCode.InvalidArgument, "invalid topic name", topicName, peer);
         if (string.IsNullOrWhiteSpace(request.Body)) throw Refuse(StatusCode.InvalidArgument, "message without a body", topicName, peer);
+
+        if (access == Access.Create)
+        {
+            // the publisher may create topics and this name is free: it becomes the owner
+            CreateResult created = CreateTopic(topicName, ti.Name);
+            if (created == CreateResult.Taken) throw Refuse(StatusCode.PermissionDenied, "topic not allowed", topicName, peer);
+            if (created == CreateResult.Failed) throw Refuse(StatusCode.Internal, "could not create the topic", topicName, peer);
+            if (created == CreateResult.Created) Log($"Topic created topic={topicName} owner={ti.Name} from {peer}");
+        }
 
         var topic = GetOrCreate(topicName);
         if (topic.LoadError != null)
@@ -147,7 +164,7 @@ public class BrokerService : Broker.Broker.BrokerBase
         lock (topic.Lock)
         {
             // the sender is the token's owner, not a client-supplied claim
-            msg = new MessageRec { Id = topic.NextId, Topic = topicName, Sender = ti.Publisher, Body = request.Body, Time = DateTime.UtcNow };
+            msg = new MessageRec { Id = topic.NextId, Topic = topicName, Sender = ti.Name, Body = request.Body, Time = DateTime.UtcNow };
             topic.Messages.Add(msg);
             // saved under the topic lock, so the file always holds the latest state
             saved = AppendJournal(topic, msg);
@@ -281,7 +298,7 @@ public class BrokerService : Broker.Broker.BrokerBase
         string header = context.RequestHeaders.GetValue("authorization");
         if (string.IsNullOrWhiteSpace(header)) return null;
         string tok = Accounts.BearerToken(header);
-        AccountInfo info = tok == null ? null : Accounts.Lookup(subsFile, tok, out _, Log);
+        CredLine info = tok == null ? null : Accounts.Lookup(subsFile, tok, out _, Log);
         if (info == null)
         {
             Log($"{what} rejected topic={topic} from {peer}: Unauthenticated (subscriber token malformed, unknown or unusable)");
@@ -516,61 +533,40 @@ public class BrokerService : Broker.Broker.BrokerBase
         if (added > 0) Log($"topic={topic.Name}: {added} messages restored from the journal");
     }
 
-    static readonly object tokenLock = new();
-    static string lastTokenState = "";
-
-    // Reads the tokens file on every call, so an edit takes effect at the next publish.
-    // Returns the token's entry, or null when the token is not in the file. readable is
-    // false when the file cannot be read at all. A change of the file, or of whether it
-    // can be read, is written to the log once.
-    static TokenInfo LookupToken(string token, out bool readable)
+    // What the token may do with the topic (Ownership in Accounts.cs). The owner is read from memory;
+    // a topic exists when it has an owner or a folder.
+    static Access AccessTo(CredLine token, string topicName)
     {
-        string abs = Path.GetFullPath(tokensFile);
-        string text;
-        try
-        {
-            // File.ReadAllText detects the UTF-8 and UTF-16 byte order marks that Windows tools write
-            text = File.ReadAllText(tokensFile);
-        }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-        {
-            readable = false;
-            string unreadable = "unreadable:" + e.Message;
-            lock (tokenLock)
-            {
-                if (unreadable != lastTokenState)
-                {
-                    lastTokenState = unreadable;
-                    Log($"Tokens file cannot be read: {abs} ({e.Message}). Publishes are refused until it can be read.");
-                }
-            }
-            return null;
-        }
-        readable = true;
-        // one entry per line: <token> <publisher> <topic1,topic2>; any white space separates the fields
-        var seen = new HashSet<string>();
-        TokenInfo found = null;
-        int entries = 0, skipped = 0;
-        foreach (var line in text.Split('\n'))
-        {
-            var parts = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 0) continue;
-            if (parts.Length < 3) { skipped++; continue; }
-            if (!seen.Add(parts[0])) continue; // the first line that names a token wins
-            entries++;
-            if (parts[0] == token)
-                found = new TokenInfo { Publisher = parts[1], Topics = new List<string>(parts[2].Split(',')) };
-        }
-        string loaded = "loaded:" + text;
-        lock (tokenLock)
-        {
-            if (loaded != lastTokenState)
-            {
-                lastTokenState = loaded;
-                Log($"Tokens file loaded: {abs} ({entries} tokens, {skipped} lines skipped)");
-            }
-        }
-        return found;
+        string owner = "";
+        lock (TopicsLock)
+            if (Topics.TryGetValue(topicName, out var t)) owner = t.Owner;
+        bool exists = owner != "" || Ownership.FolderExists(dataDir, topicName);
+        return Ownership.Decide(token, topicName, owner, exists);
     }
-    class TokenInfo { public string Publisher; public List<string> Topics; }
+
+    enum CreateResult { Created, SameOwner, Taken, Failed }
+    static readonly object CreateLock = new();
+
+    // Makes a new topic owned by the publisher. Taken: another publisher has the name already.
+    static CreateResult CreateTopic(string topicName, string publisher)
+    {
+        lock (CreateLock)
+        {
+            string owner = "";
+            lock (TopicsLock)
+                if (Topics.TryGetValue(topicName, out var known)) owner = known.Owner;
+            if (owner != "" || Ownership.FolderExists(dataDir, topicName))
+                return owner == publisher ? CreateResult.SameOwner : CreateResult.Taken;
+            try { Ownership.Create(dataDir, topicName, publisher); }
+            catch (TopicTakenException) { return CreateResult.Taken; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Log($"Cannot create topic {topicName}: {e.Message}");
+                return CreateResult.Failed;
+            }
+            Topic t = GetOrCreate(topicName);
+            lock (TopicsLock) t.Owner = publisher;
+            return CreateResult.Created;
+        }
+    }
 }

@@ -93,8 +93,9 @@ type Topic struct {
 	NextID      int64
 	Messages    []Message
 	Subscribers map[*subscriber]struct{}
-	loadErr     error // set when messages.json could not be read; publishes are refused
-	journaled   int   // messages in the journal not yet folded into messages.json
+	loadErr     error  // set when messages.json could not be read; publishes are refused
+	journaled   int    // messages in the journal not yet folded into messages.json
+	Owner       string // the publisher that created the topic with "*", or "" (ownership.go)
 	mu          sync.Mutex
 	pubMu       sync.Mutex
 }
@@ -112,9 +113,10 @@ type Broker struct {
 
 	// tokens and accounts remember the last state of the tokens file and of the
 	// subscribers file written to the log.
-	tokens   tokenCache
-	accounts tokenCache
-	pos      *posStore // positions of the subscriber accounts
+	tokens   credCache
+	accounts credCache
+	createMu sync.Mutex // one topic is created at a time (ownership.go)
+	pos      *posStore  // positions of the subscriber accounts
 }
 
 // validTopic: letters, digits, '-' and '_', 1 to 64 characters. A topic name is
@@ -165,6 +167,12 @@ func (b *Broker) load() {
 				}
 			}
 		}
+		owner, err := loadOwner(b.dataDir, name)
+		if err != nil && t.loadErr == nil {
+			t.loadErr = err
+			log.Printf("ERROR topic=%s: %v; publishes to this topic are refused until the file is repaired", name, err)
+		}
+		t.Owner = owner
 		b.replayJournal(t)
 		b.topics[name] = t
 	}
@@ -431,7 +439,8 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 		log.Printf("Publish unauthorized (unknown token) %s topic=%s", r.RemoteAddr, topicName)
 		return
 	}
-	if !ti.Topics[topicName] {
+	acc := b.accessTo(ti, topicName)
+	if acc == accessDenied {
 		w.WriteHeader(403)
 		log.Printf("Publish forbidden %s topic=%s publisher=%s", r.RemoteAddr, topicName, ti.Publisher)
 		return
@@ -487,6 +496,21 @@ func (b *Broker) publish(w http.ResponseWriter, r *http.Request, topicName strin
 		w.WriteHeader(400)
 		log.Printf("400 message without a body from %s topic=%s", r.RemoteAddr, topicName)
 		return
+	}
+
+	if acc == accessCreate {
+		// the publisher may create topics and this name is free: it becomes the topic's owner
+		if err := b.createTopic(topicName, ti.Publisher); err != nil {
+			if errors.Is(err, errTopicTaken) {
+				w.WriteHeader(403)
+				log.Printf("Publish forbidden %s topic=%s publisher=%s: the topic belongs to another publisher", r.RemoteAddr, topicName, ti.Publisher)
+			} else {
+				w.WriteHeader(500)
+				log.Printf("Publish failed (topic not created) topic=%s from %s: %v", topicName, r.RemoteAddr, err)
+			}
+			return
+		}
+		log.Printf("Topic created topic=%s owner=%s from %s", topicName, ti.Publisher, r.RemoteAddr)
 	}
 
 	t := b.topic(topicName)

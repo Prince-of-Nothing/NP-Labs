@@ -1,9 +1,16 @@
 # Lab 4 - Message Broker manual runner (Windows / PowerShell)
 #
-# Quick start:
-#   .\run-lab4.ps1 demo http
-#   .\run-lab4.ps1 demo grpc
-#   .\run-lab4.ps1 demo both
+# Quick start, on Windows (Go 1.26 or later is needed once, to build the programs):
+#   .\run-lab4.cmd            the menu: demos, brokers, subscribers, publishers, admin
+#   .\run-lab4.cmd demo       a complete local demo (both protocols) with PASS/FAIL lines
+#   .\run-lab4.cmd demo http  or only one protocol: http, grpc
+# run-lab4.cmd runs this script with the execution policy that lets it start, so nothing has to be
+# changed on the computer. The same commands work as .\run-lab4.ps1 in a PowerShell window once
+# the policy allows it. Linux and macOS: ./run-lab4.sh (the same commands).
+#
+# The binaries are built for this computer into dist\windows-amd64 (or windows-arm64) and rebuilt
+# when the Go sources change. The first broker or demo copies the sample tokens and accounts
+# (Lab4\*.example.txt) into the work folder.
 #
 # Individual roles (open 3 PowerShell windows):
 #   .\run-lab4.ps1 broker http
@@ -25,7 +32,7 @@
 #
 # Other commands: check, build (always rebuilds), stop, status.
 # run-lab4.exe is a small launcher that starts this script, so the exe and the
-# script can never differ. The Android/phone runner is run-lab4.sh.
+# script can never differ. The Linux, macOS and phone runner is run-lab4.sh.
 
 param(
     [string]$Command = "menu",
@@ -41,7 +48,9 @@ $ScriptArgs = $args
 $ErrorActionPreference = "Stop"
 $Self = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
 $Repo = if ($Self -match '(?i)(powershell|pwsh)(\.exe)?$') { $PSScriptRoot } else { Split-Path -Parent $Self }
-$Bin = if ($env:LAB4_BIN) { $env:LAB4_BIN } else { Join-Path $Repo "dist\win-test" }
+# dist\windows-amd64 or dist\windows-arm64, depending on the processor of this computer
+$Arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
+$Bin = if ($env:LAB4_BIN) { $env:LAB4_BIN } else { Join-Path $Repo "dist\windows-$Arch" }
 $Work = if ($env:LAB4_WORK) { $env:LAB4_WORK } else { Join-Path $HOME "lab4-manual" }
 $HttpPort = if ($env:LAB4_HTTP_PORT) { [int]$env:LAB4_HTTP_PORT } else { 8080 }
 $GrpcPort = if ($env:LAB4_GRPC_PORT) { [int]$env:LAB4_GRPC_PORT } else { 5000 }
@@ -123,6 +132,18 @@ function Ensure-Bins([switch]$Force) {
 
 # ---------------------------------------------------------------- tokens
 
+# On the first run a broker folder gets the sample tokens and accounts of the lab (Lab4\*.example.txt).
+# An existing file is never touched, so what you edit stays. The brokers read the files again at every use.
+function Ensure-Config($tokens, $subs) {
+    New-Item -ItemType Directory -Force (Split-Path -Parent $tokens) | Out-Null
+    if (-not (Test-Path $tokens)) {
+        $example = Join-Path $Repo "Lab4\tokens.example.txt"
+        if (Test-Path $example) { Copy-Item $example $tokens } else { Write-Tokens $tokens }
+    }
+    $subsExample = Join-Path $Repo "Lab4\subscribers.example.txt"
+    if ($subs -and (-not (Test-Path $subs)) -and (Test-Path $subsExample)) { Copy-Item $subsExample $subs }
+}
+
 # Creates the tokens file only when it is missing. An existing file is never touched,
 # so what you edit stays. The brokers read it again on every publish.
 function Write-Tokens($file) {
@@ -133,6 +154,8 @@ function Write-Tokens($file) {
         "tok-phone phone grades",
         "tok-cs cs csharpcheck"
     ) | Set-Content -Path $file -Encoding ascii
+    # the tokens are stored as hashes, the same as "broker admin publishers hash" does
+    & (Join-Path $Bin "lab4-http-broker.exe") admin -tokens $file publishers hash | Out-Null
 }
 
 # ---------------------------------------------------------------- helpers
@@ -342,12 +365,11 @@ function Demo($proto) {
     Stop-Proc $sub
 
     # tokens.txt is read on every publish: an edit applies at once, without a restart
-    $live1 = Publish-One $proto $port "news" "tok-live" "live 1" $dir
-    Add-Content -Path $tokFile -Value "tok-live live news" -Encoding ascii
-    $live2 = Publish-One $proto $port "news" "tok-live" "live 2" $dir
-    $kept = @(Get-Content $tokFile | Where-Object { $_ -notmatch '^tok-live ' })
-    Set-Content -Path $tokFile -Value $kept -Encoding ascii
-    $live3 = Publish-One $proto $port "news" "tok-live" "live 3" $dir
+    $live1 = Publish-One $proto $port "news" "tok-live-0001" "live 1" $dir
+    & (Join-Path $Bin "lab4-$proto-broker.exe") admin -tokens $tokFile publishers add live news tok-live-0001 | Out-Null
+    $live2 = Publish-One $proto $port "news" "tok-live-0001" "live 2" $dir
+    & (Join-Path $Bin "lab4-$proto-broker.exe") admin -tokens $tokFile publishers remove live | Out-Null
+    $live3 = Publish-One $proto $port "news" "tok-live-0001" "live 3" $dir
     if (Accepted $proto $live1) { Bad "$label tokens.txt: unknown token before the edit (was accepted)" } else { Ok "$label tokens.txt: token not in the file is refused" }
     if (Accepted $proto $live2) { Ok "$label tokens.txt: token added to the file works at once, no restart" } else { Bad "$label tokens.txt: added token still refused" }
     if (Accepted $proto $live3) { Bad "$label tokens.txt: removed token still works" } else { Ok "$label tokens.txt: token removed from the file is refused at once" }
@@ -484,7 +506,7 @@ function Command-Broker {
     $data = Join-Path $dir "data"
     $tokens = if ($TokensOverride) { $TokensOverride } else { Join-Path $dir "tokens.txt" }
     $subs = Join-Path $dir "subscribers.txt"
-    Ensure-Bins; Write-Tokens $tokens
+    Ensure-Bins; Ensure-Config $tokens (Join-Path (Split-Path -Parent $tokens) "subscribers.txt")
     Info "Broker: $proto on $addr"
     Info "Data:   $data"
     Info "Tokens: $tokens (read on every publish: edit it while the broker runs)"
@@ -507,7 +529,7 @@ function Command-Admin {
     $data = Join-Path $dir "data"
     $subs = Join-Path $dir "subscribers.txt"
     $tokens = if ($TokensOverride) { $TokensOverride } else { Join-Path $dir "tokens.txt" }
-    Ensure-Bins; Write-Tokens $tokens
+    Ensure-Bins; Ensure-Config $tokens (Join-Path (Split-Path -Parent $tokens) "subscribers.txt")
     # Typed at a PowerShell prompt, grades,news arrives as a list that is joined with a
     # space; names and tokens never contain a space, so a space is turned back into a comma.
     $adminArgs = @()

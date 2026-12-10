@@ -27,11 +27,15 @@ const adminUsage = `Administration (edits the files the broker reads; works whil
   broker admin [-tokens FILE] [-subscribers FILE] [-data DIR] <group> <command> [arguments]
 
   publishers list [--full]
-  publishers add <name> <topic1,topic2> [token]   a random token is made when none is given
+  publishers add <name> <topic1,topic2|*> [token] a random token is made when none is given;
+                                                  "*" lets the publisher create new topics
   publishers remove <name>
   publishers grant <name> <topics>                allow more topics
   publishers revoke <name> <topics>               allow fewer topics
   publishers rotate <name>                        a new token; the old one stops working
+  publishers hash                                 store every plain-text token as a hash
+
+  Tokens are stored as salted PBKDF2-SHA256 hashes. The token is printed once, when it is made.
 
   subscribers list [--full]                       accounts, topics and stored positions
   subscribers add <name> [<topics>|*] [token]     an account: its position is kept by the broker
@@ -39,8 +43,9 @@ const adminUsage = `Administration (edits the files the broker reads; works whil
   subscribers grant|revoke|rotate <name> ...      as for publishers
   subscribers rewind <name> <topic> <id>          the next subscribe sends the messages after <id>
   subscribers reset <name> [topic]                forget the position: the next subscribe starts from now
+  subscribers hash                                store every plain-text secret as a hash
 
-  topics                                          the topics on disk: messages and newest id
+  topics                                          the topics on disk: messages, newest id and owner
 
 Defaults: -tokens tokens.txt, -subscribers subscribers.txt, -data broker-data`
 
@@ -76,9 +81,13 @@ func adminMain(args []string) int {
 		}
 		sort.Strings(names)
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "TOPIC\tMESSAGES\tNEWEST ID")
+		fmt.Fprintln(tw, "TOPIC\tMESSAGES\tNEWEST ID\tOWNER")
 		for _, n := range names {
-			fmt.Fprintf(tw, "%s\t%d\t%d\n", n, stats[n].Messages, stats[n].Newest)
+			owner := stats[n].Owner
+			if owner == "" {
+				owner = "-"
+			}
+			fmt.Fprintf(tw, "%s\t%d\t%d\t%s\n", n, stats[n].Messages, stats[n].Newest, owner)
 		}
 		tw.Flush()
 		return 0
@@ -110,6 +119,8 @@ func adminMain(args []string) int {
 			err = adminTopics(lf, minFields, isSub, cmd, a)
 		case "rotate":
 			err = adminRotate(lf, minFields, prefix, a)
+		case "hash":
+			err = adminHash(lf, minFields, isSub)
 		case "rewind":
 			err = adminRewind(lf, minFields, isSub, pos, *dataDir, a)
 		case "reset":
@@ -207,8 +218,8 @@ func (lf *lineFile) entries(minFields int) []entry {
 			continue
 		}
 		e := entry{line: i, token: p[0], name: p[1]}
-		if len(p) >= 3 && p[2] != "*" {
-			e.topics = strings.Split(p[2], ",")
+		if len(p) >= 3 && (minFields == 3 || p[2] != "*") {
+			e.topics = strings.Split(p[2], ",") // a publisher's "*" is kept: it may create topics
 		} else if minFields == 3 {
 			e.topics = []string{}
 		}
@@ -235,22 +246,36 @@ func newToken(prefix string) string {
 	return prefix + hex.EncodeToString(b)
 }
 
-func mask(token string, full bool) string {
-	if full || len(token) <= 8 {
-		return token
+// shownToken is what the list shows of a stored secret: a hash is shown as "hashed"; a
+// plain-text token from an older file is shown masked, with a note.
+func shownToken(stored string, full bool) string {
+	if isHashed(stored) {
+		return "hashed"
 	}
-	return token[:8] + "..."
+	if full || len(stored) <= 8 {
+		return stored + " (plain text)"
+	}
+	return stored[:8] + "... (plain text)"
 }
 
-// parseTopicList checks "grades,news" and returns the topics without duplicates.
-func parseTopicList(s string, allowStar bool) ([]string, error) {
-	if s == "*" && allowStar {
+// parseTopicList checks "grades,news" and returns the topics without duplicates. For an
+// account (isSub) a lone "*" means every topic (nil). For a publisher "*" may be one of the
+// items: it lets the publisher create topics.
+func parseTopicList(s string, isSub bool) ([]string, error) {
+	if s == "*" && isSub {
 		return nil, nil
 	}
 	var out []string
 	seen := map[string]bool{}
 	for _, t := range strings.Split(s, ",") {
 		t = strings.TrimSpace(t)
+		if t == "*" && !isSub {
+			if !seen[t] {
+				seen[t] = true
+				out = append(out, t)
+			}
+			continue
+		}
 		if !validTopic.MatchString(t) {
 			return nil, fmt.Errorf("%q is not a topic name (letters, digits, '-' and '_', 1 to 64 characters)", t)
 		}
@@ -276,7 +301,7 @@ func adminList(lf *lineFile, minFields int, isSub, full bool, pos *posStore, dat
 	}
 	for _, e := range entries {
 		if !isSub {
-			fmt.Fprintf(tw, "%s\t%s\t%s\n", e.name, e.topicText(), mask(e.token, full))
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", e.name, e.topicText(), shownToken(e.token, full))
 			continue
 		}
 		m, err := pos.load(e.name)
@@ -299,7 +324,7 @@ func adminList(lf *lineFile, minFields int, isSub, full bool, pos *posStore, dat
 			}
 			text = strings.Join(parts, "  ")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.name, e.topicText(), mask(e.token, full), text)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.name, e.topicText(), shownToken(e.token, full), text)
 	}
 	tw.Flush()
 	if len(entries) == 0 {
@@ -345,16 +370,49 @@ func adminAdd(lf *lineFile, minFields int, isSub bool, prefix string, a []string
 		if e.name == name {
 			return fmt.Errorf("%s %q already exists (use grant, revoke or rotate)", kind, name)
 		}
-		if e.token == token {
+		if secretMatches(e.token, token) {
 			return fmt.Errorf("that token is already used by %q", e.name)
 		}
 	}
-	e := entry{token: token, name: name, topics: topics}
+	stored, err := hashSecret(token)
+	if err != nil {
+		return err
+	}
+	e := entry{token: stored, name: name, topics: topics}
 	lf.lines = append(lf.lines, e.lineText())
 	if err := lf.save(); err != nil {
 		return err
 	}
-	fmt.Printf("Added %s %s, topics %s\nToken: %s\n", kind, name, e.topicText(), token)
+	fmt.Printf("Added %s %s, topics %s\nToken: %s\n(the token is stored as a hash; it is shown only now)\n", kind, name, e.topicText(), token)
+	return nil
+}
+
+// adminHash stores every plain-text secret of the file as a hash. The token does not change,
+// so clients keep working.
+func adminHash(lf *lineFile, minFields int, isSub bool) error {
+	n := 0
+	for _, e := range lf.entries(minFields) {
+		if isHashed(e.token) {
+			continue
+		}
+		stored, err := hashSecret(e.token)
+		if err != nil {
+			return err
+		}
+		e.token = stored
+		lf.lines[e.line] = e.lineText()
+		n++
+	}
+	if n > 0 {
+		if err := lf.save(); err != nil {
+			return err
+		}
+	}
+	kind := "publisher token(s)"
+	if isSub {
+		kind = "subscriber secret(s)"
+	}
+	fmt.Printf("%d %s stored as hashes\n", n, kind)
 	return nil
 }
 
@@ -455,13 +513,17 @@ func adminRotate(lf *lineFile, minFields int, prefix string, a []string) error {
 		return fmt.Errorf("no such name: %q", a[0])
 	}
 	token := newToken(prefix)
+	stored, err := hashSecret(token)
+	if err != nil {
+		return err
+	}
 	e := found[0]
-	e.token = token
+	e.token = stored
 	lf.lines[e.line] = e.lineText()
 	if err := lf.save(); err != nil {
 		return err
 	}
-	fmt.Printf("New token for %s: %s\n(the old token no longer works)\n", e.name, token)
+	fmt.Printf("New token for %s: %s\n(the token is stored as a hash; the old token no longer works)\n", e.name, token)
 	return nil
 }
 
