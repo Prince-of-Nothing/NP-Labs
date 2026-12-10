@@ -9,7 +9,9 @@ using System.Threading.Tasks;
 class Program
 {
     static readonly object outLock = new();
-    const string Usage = "Usage: Subscriber <brokerUrl> <topic>[,<topic>...] [name] [token]\n" +
+    const string Usage = "Usage: Subscriber <brokerUrl> <topic>[,<topic>...|*] [name] [token]\n" +
+        "  \"*\" follows every topic of the broker, including the topics created later (it checks the\n" +
+        "  topic list every two seconds). With an account token it is the usual \"every topic\" login.\n" +
         "  With a name, the subscriber remembers the last message it saw on each topic\n" +
         "  (file subscriber-<name>.state) and, when started again with the same name,\n" +
         "  also receives the messages published while it was away.\n" +
@@ -54,14 +56,74 @@ class Program
         var http = new HttpClient();
         http.Timeout = TimeSpan.FromHours(24);
         // one stream per topic, all in parallel; the program ends when every stream has ended
+        if (topics.Length == 1 && topics[0] == "*")
+        {
+            FollowAll(http, broker, state, name, token); // runs until Ctrl+C
+            return;
+        }
         var tasks = topics.Select(topic => Task.Run(() => Follow(http, broker, topic, state, name, token))).ToArray();
         Task.WaitAll(tasks);
+    }
+
+    // Follows every topic of the broker. The topic list is read every two seconds, and a follower starts
+    // for each topic not yet followed, so a topic created later is followed too. A stream that ends is
+    // started again at the next look (with an account token: it logs in again and receives what it missed).
+    // A topic the account may not read (403) is not tried again.
+    static void FollowAll(HttpClient http, string broker, ResumeState state, string name, string token)
+    {
+        Say($"Following every topic (*) of {broker}: new topics are picked up every 2 seconds. Stop with Ctrl+C.");
+        var running = new System.Collections.Generic.Dictionary<string, bool>();
+        while (true)
+        {
+            try
+            {
+                foreach (var topic in ListTopics(http, broker))
+                {
+                    lock (running)
+                    {
+                        if (running.TryGetValue(topic, out bool busy) && busy) continue;
+                        running[topic] = true;
+                    }
+                    string t = topic;
+                    Task.Run(() =>
+                    {
+                        bool refused = Follow(http, broker, t, state, name, token);
+                        lock (running) running[t] = refused;
+                    });
+                }
+            }
+            catch (Exception e)
+            {
+                Say($"cannot read the topic list of {broker} ({e.GetBaseException().Message}); trying again");
+            }
+            Thread.Sleep(2000);
+        }
+    }
+
+    // The names of the topics of the broker (GET /topics).
+    static System.Collections.Generic.List<string> ListTopics(HttpClient http, string broker)
+    {
+        var resp = http.GetAsync($"{broker}/topics").Result;
+        if (!resp.IsSuccessStatusCode) throw new Exception($"the broker answered {(int)resp.StatusCode}");
+        using var doc = JsonDocument.Parse(resp.Content.ReadAsStringAsync().Result);
+        var names = new System.Collections.Generic.List<string>();
+        foreach (var e in doc.RootElement.EnumerateArray()) names.Add(e.GetProperty("topic").GetString());
+        return names;
+    }
+
+    // Ends the program with a message: the broker does not know the account token.
+    static void LoginRefused()
+    {
+        Say("Login refused: the broker does not know this account token (401).");
+        Say("Check the token in subscribers.txt, or make the account with: broker admin subscribers add <name> <topics|*>");
+        Environment.Exit(1);
     }
 
     // Prints the messages of one topic until its stream ends. With a state, it asks for
     // the messages after the last one it saw, and records each message after printing it.
     // A crash between the two repeats one message and never loses one.
-    static void Follow(HttpClient http, string broker, string topic, ResumeState state, string name, string token)
+    // It returns true when the broker refused the topic for this account (403), so it is not tried again.
+    static bool Follow(HttpClient http, string broker, string topic, ResumeState state, string name, string token)
     {
         string url = $"{broker}/topics/{topic}/stream";
         var query = new System.Collections.Generic.List<string>();
@@ -78,9 +140,15 @@ class Program
             var resp = http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).Result;
             if (!resp.IsSuccessStatusCode)
             {
+                if (token != null && (int)resp.StatusCode == 401) LoginRefused();
+                if (token != null && (int)resp.StatusCode == 403)
+                {
+                    Say($"This account may not read topic={topic} (403): ask the admin to grant the topic");
+                    return true;
+                }
                 // for example, 400 for an invalid topic name, or 404 for a wrong address
                 Say($"{(int)resp.StatusCode} {resp.ReasonPhrase} (topic={topic})");
-                return;
+                return true;
             }
             if (token != null)
             {
@@ -143,6 +211,7 @@ class Program
             // for example, the broker is not running: show the reason instead of a stack trace
             Say($"Stream error (topic={topic}): {e.GetBaseException().Message}");
         }
+        return false;
     }
 
     // POST /topics/<topic>/ack {"id": id}: the account has received every message up to id.

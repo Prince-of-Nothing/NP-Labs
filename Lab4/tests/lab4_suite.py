@@ -790,8 +790,135 @@ def phase_hashing(kind):
         stop(b, signal.SIGINT, 10)
 
 
+# ---------------------------------------------------------------- subscriber accounts with "*"
+
+def wait_for(pred, timeout=20.0, step=0.2):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if pred():
+            return True
+        time.sleep(step)
+    return pred()
+
+
+def delivered(path):
+    """The messages a subscriber printed, per topic, in the order printed: "[topic] sender: body"."""
+    out = {}
+    for ln in read_lines(path):
+        m = re.match(r"^\[([^\]]+)\] [^:]+: (.*)$", ln)
+        if m:
+            out.setdefault(m.group(1), []).append(m.group(2))
+    return out
+
+
+def phase_wildcard(kind, proto):
+    """A subscriber account with "*" follows every topic, including topics created later. Closed and
+    started again, it logs in and receives what it missed on every topic: in order, once, and the files
+    of the broker stay right. A refused account token ends the subscriber with a clear message."""
+    g = f"wild-{kind}-{proto}"
+    print(f"== subscriber accounts with *, {kind} broker, {proto}", flush=True)
+    wd = fresh_dir("wild", kind, proto)
+    lang = "go" if kind == "go" else "cs"
+    admin(kind, proto, wd, "publishers", "add", "teacher", "grades,news,*", "tok-teacher-0001")
+    admin(kind, proto, wd, "subscribers", "add", "bob", "*", "sub-bob-000001")
+    admin(kind, proto, wd, "subscribers", "add", "alice", "grades", "sub-alice-000001")
+    T, B, A = "tok-teacher-0001", "sub-bob-000001", "sub-alice-000001"
+    port = free_port()
+    b = start_broker(kind, proto, wd, port)
+    url = client_url(lang, proto, port)
+    positions = lambda: (json.load(open(os.path.join(wd, "broker-data", ".positions", "bob.json")))
+                         if os.path.exists(os.path.join(wd, "broker-data", ".positions", "bob.json")) else {})
+
+    def pub(topic, text):
+        if proto == "http":
+            return publish_http(port, topic, T, text)[0] == 202
+        rc, out = publish_cli(lang, proto, url, topic, "teacher", T, [text])
+        return rc == 0 and "Published id=" in out
+
+    def client(args, name):
+        return start_client(lang, "sub", proto, [url] + args, os.path.join(wd, name)), os.path.join(wd, name)
+
+    procs = []
+    try:
+        check(g, "two messages are published before anyone logs in", pub("grades", "old-1") and pub("grades", "old-2"))
+        # alice logs in first, on grades only, and is closed before the next messages
+        pa, alice1 = client(["grades", "-", A], "alice1.txt")
+        procs.append(pa)
+        wait_for(lambda: any(ln.startswith('Account "alice"') for ln in read_lines(alice1)))
+        stop(pa, signal.SIGTERM, 5)
+        # bob logs in with "*"
+        pb, bob1 = client(["*", "-", B], "bob1.txt")
+        procs.append(pb)
+        check(g, "bob (*) logs in and follows every topic",
+              wait_for(lambda: any("Following every topic" in ln for ln in read_lines(bob1))) and
+              wait_for(lambda: any(ln.startswith('Account "bob" on topic=grades') for ln in read_lines(bob1))))
+        check(g, "bob's first login starts from now: the old messages are not sent",
+              not any("old-" in ln for ln in read_lines(bob1)))
+        check(g, "a live message on grades reaches bob", pub("grades", "live-3") and
+              wait_for(lambda: delivered(bob1).get("grades") == ["live-3"]))
+        check(g, "a topic created later (news) is followed live", pub("news", "n-1") and
+              wait_for(lambda: delivered(bob1).get("news") == ["n-1"]))
+        check(g, "a topic created by * (sports) is followed live", pub("sports", "sp-1") and
+              wait_for(lambda: delivered(bob1).get("sports") == ["sp-1"]))
+        check(g, "the positions file holds bob's acknowledged ids",
+              wait_for(lambda: positions() == {"grades": 3, "news": 1, "sports": 1}), f"{positions()}")
+        stop(pb, signal.SIGTERM, 5)
+        procs.remove(pb)
+        # bob is away: messages on the old topics, and two topics that did not exist before
+        for topic, text in (("grades", "g-4"), ("news", "n-2"), ("sports", "sp-2"), ("weather", "w-1")):
+            check(g, f"while bob is away: {topic} {text} is published", pub(topic, text))
+        pb2, bob2 = client(["*", "-", B], "bob2.txt")
+        procs.append(pb2)
+        expected = {"grades": ["g-4"], "news": ["n-2"], "sports": ["sp-2"], "weather": ["w-1"]}
+        got_all = wait_for(lambda: delivered(bob2) == expected, timeout=25)
+        check(g, "after the login bob gets every missed message on every topic, in order, once",
+              got_all, f"got {delivered(bob2)}")
+        check(g, "the positions moved to the newest id of every topic",
+              wait_for(lambda: positions() == {"grades": 4, "news": 2, "sports": 2, "weather": 1}), f"{positions()}")
+        for topic, count in (("grades", 4), ("news", 2), ("sports", 2), ("weather", 1)):
+            ids = journal_ids(wd, topic)
+            check(g, f"the message log of {topic} holds ids 1..{count} with no gap", ids == list(range(1, count + 1)), f"{ids}")
+        stop(pb2, signal.SIGTERM, 5)
+        procs.remove(pb2)
+        # alice is still on grades only: she gets what she missed, and a clear 403 for news
+        check(g, "while alice is away, grades gets live-5 and g-6",
+              pub("grades", "live-5") and pub("grades", "g-6"))
+        pa2, alice2 = client(["grades", "-", A], "alice2.txt")
+        procs.append(pa2)
+        check(g, "alice gets exactly the grades messages she missed (live-3, g-4, live-5, g-6), in order",
+              wait_for(lambda: delivered(alice2).get("grades") == ["live-3", "g-4", "live-5", "g-6"]), f"got {delivered(alice2)}")
+        stop(pa2, signal.SIGTERM, 5)
+        procs.remove(pa2)
+        pa3, alice3 = client(["*", "-", A], "alice3.txt")
+        procs.append(pa3)
+        check(g, "alice with * is refused news clearly (403) and keeps her grades",
+              wait_for(lambda: any("may not read topic=news" in ln for ln in read_lines(alice3))))
+        stop(pa3, signal.SIGTERM, 5)
+        procs.remove(pa3)
+        # a refused token ends the subscriber with a message and exit code 1
+        pbad, bad = client(["grades", "-", "sub-nobody-00000"], "bad.txt")
+        rc = None
+        for _ in range(75):
+            rc = pbad.poll()
+            if rc is not None:
+                break
+            time.sleep(0.2)
+        text = "\n".join(read_lines(bad))
+        check(g, "an unknown account token: login refused, exit code 1, and the way to fix it",
+              rc == 1 and "Login refused" in text and "subscribers add" in text, f"rc={rc} {text[:160]}")
+        # the admin files keep their hashed secrets
+        subs = open(os.path.join(wd, "subscribers.txt"), encoding="utf-8").read()
+        check(g, "subscribers.txt keeps hashed secrets for bob and alice",
+              "sub-bob-000001" not in subs and "sub-alice-000001" not in subs and subs.count("pbkdf2-sha256$600000$") == 2)
+    finally:
+        for p in procs:
+            stop(p, signal.SIGTERM, 3)
+        stop(b, signal.SIGINT, 10)
+
+
+
 def main():
-    phases = sys.argv[1:] or ["admin", "robust", "multi", "slow", "accounts", "create", "hashing"]
+    phases = sys.argv[1:] or ["admin", "robust", "multi", "slow", "accounts", "create", "hashing", "wildcard"]
     os.makedirs(RUNS, exist_ok=True)
     t0 = time.time()
     try:
@@ -822,6 +949,10 @@ def main():
         if "hashing" in phases:
             for kind in ("go", "cs"):
                 phase_hashing(kind)
+        if "wildcard" in phases:
+            for kind in ("go", "cs"):
+                for proto in ("http", "grpc"):
+                    phase_wildcard(kind, proto)
     finally:
         for p in PROCS:
             stop(p, SIGKILL_SIG, 3)

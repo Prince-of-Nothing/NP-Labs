@@ -117,7 +117,8 @@ class Program
         {
             e.Cancel = true;
             Log("Broker stopping (Ctrl+C); every accepted message is already on disk");
-            try { listener.Stop(); } catch { }
+            // leave at once: HttpListener.Stop can wait on a connection that is still sending a body
+            Environment.Exit(0);
         };
         Log($"Broker listening on {prefix}");
 
@@ -480,6 +481,22 @@ class Program
     // Checks the subscriber token in an Authorization header for a topic and returns the
     // account's name. When the token is not good it answers the request (401 or 403) and
     // returns null.
+    // The position an account continues from on a topic (Positions.ContinueFrom in Accounts.cs), for the
+    // topics this broker has.
+    static long AccountPosition(string account, string topicName)
+    {
+        List<string> names;
+        lock (TopicsLock) names = Topics.Keys.ToList();
+        return Positions.ContinueFrom(dataDir, account, topicName, names, NewestOf);
+    }
+
+    static long NewestOf(string name)
+    {
+        Topic t;
+        lock (TopicsLock) { if (!Topics.TryGetValue(name, out t)) return 0; }
+        lock (t.Lock) return t.NextId - 1;
+    }
+
     static string AccountOf(HttpListenerResponse res, string auth, string topicName, string client)
     {
         string tok = Accounts.BearerToken(auth);
@@ -660,17 +677,7 @@ class Program
         var topic = GetOrCreateTopic(topicName);
         if (account != null)
         {
-            try
-            {
-                if (!Positions.TryGet(dataDir, account, topicName, out after))
-                {
-                    // first start of the account on this topic: it follows from the newest
-                    // message and the broker remembers that, so what is published before its
-                    // first acknowledgement is not lost either
-                    lock (topic.Lock) after = topic.NextId - 1;
-                    Positions.Set(dataDir, account, topicName, after, false);
-                }
-            }
+            try { after = AccountPosition(account, topicName); } // see Positions.ContinueFrom in Accounts.cs
             catch (IOException e)
             {
                 Log($"500 cannot read or write the position of {account} on topic={topicName}: {e.Message}");

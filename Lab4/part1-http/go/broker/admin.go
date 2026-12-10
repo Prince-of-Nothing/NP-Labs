@@ -124,7 +124,7 @@ func adminMain(args []string) int {
 		case "rewind":
 			err = adminRewind(lf, minFields, isSub, pos, *dataDir, a)
 		case "reset":
-			err = adminReset(lf, minFields, isSub, pos, a)
+			err = adminReset(lf, minFields, isSub, pos, *dataDir, a)
 		default:
 			fmt.Println(adminUsage)
 			return 2
@@ -551,20 +551,29 @@ func adminRewind(lf *lineFile, minFields int, isSub bool, pos *posStore, dataDir
 	return nil
 }
 
-func adminReset(lf *lineFile, minFields int, isSub bool, pos *posStore, a []string) error {
+func adminReset(lf *lineFile, minFields int, isSub bool, pos *posStore, dataDir string, a []string) error {
 	if !isSub || len(a) < 1 || len(a) > 2 {
 		return fmt.Errorf("usage: subscribers reset <name> [topic]")
 	}
 	if len(lf.find(minFields, a[0])) == 0 {
 		return fmt.Errorf("no such account: %q", a[0])
 	}
-	topic := ""
-	if len(a) == 2 {
-		topic = a[1]
+	if len(a) == 1 {
+		// every position is forgotten: the next login starts every topic from its newest message
+		if err := pos.forget(a[0], ""); err != nil {
+			return err
+		}
+		fmt.Printf("%s: positions forgotten; the next login starts every topic from its newest message\n", a[0])
+		return nil
 	}
-	if err := pos.forget(a[0], topic); err != nil {
+	// one topic: its position moves to the newest message now
+	if !validTopic.MatchString(a[1]) {
+		return fmt.Errorf("%q is not a topic name", a[1])
+	}
+	newest := scanTopics(dataDir)[a[1]].Newest
+	if err := pos.set(a[0], a[1], newest, false); err != nil {
 		return err
 	}
-	fmt.Printf("%s: position forgotten; the next subscribe starts from the newest message\n", a[0])
+	fmt.Printf("%s: %s starts after id %d at the next subscribe (the newest message now)\n", a[0], a[1], newest)
 	return nil
 }

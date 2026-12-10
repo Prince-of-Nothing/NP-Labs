@@ -483,16 +483,8 @@ func (b *Broker) Subscribe(req *pb.SubscribeRequest, stream grpc.ServerStreaming
 	t := b.topic(req.Topic)
 	hasAfter, after := req.AfterId != nil, req.GetAfterId()
 	if account != "" {
-		pos, have, err := b.pos.get(account, req.Topic)
-		if err == nil && !have {
-			// first start of the account on this topic: it follows from the newest message
-			// and the broker remembers that, so what is published before its first
-			// acknowledgement is not lost either
-			t.mu.Lock()
-			pos = t.NextID - 1
-			t.mu.Unlock()
-			err = b.pos.set(account, req.Topic, pos, false)
-		}
+		// where the account continues on this topic (see continueFrom in accounts.go)
+		pos, err := b.accountPosition(account, req.Topic)
 		if err != nil {
 			log.Printf("Subscribe failed topic=%s from %s: cannot read or write the position of %s: %v", req.Topic, client, account, err)
 			return status.Error(codes.Internal, "position unavailable")

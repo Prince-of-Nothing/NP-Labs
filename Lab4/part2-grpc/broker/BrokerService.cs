@@ -211,17 +211,7 @@ public class BrokerService : Broker.Broker.BrokerBase
         long afterId = request.AfterId;
         if (account != null)
         {
-            try
-            {
-                if (!Positions.TryGet(dataDir, account, request.Topic, out afterId))
-                {
-                    // first start of the account on this topic: it follows from the newest
-                    // message and the broker remembers that, so what is published before its
-                    // first acknowledgement is not lost either
-                    lock (topic.Lock) afterId = topic.NextId - 1;
-                    Positions.Set(dataDir, account, request.Topic, afterId, false);
-                }
-            }
+            try { afterId = AccountPosition(account, request.Topic); } // see Positions.ContinueFrom in Accounts.cs
             catch (IOException e)
             {
                 Log($"Subscribe failed topic={request.Topic} from {peer}: cannot read or write the position of {account}: {e.Message}");
@@ -293,6 +283,22 @@ public class BrokerService : Broker.Broker.BrokerBase
     // The account of the subscriber token in the "authorization" metadata, or null when the call
     // has none (a plain subscriber). A token that is not good is an error: Unauthenticated for
     // an unknown token, PermissionDenied for a topic the account may not read.
+    // The position an account continues from on a topic (Positions.ContinueFrom in Accounts.cs), for the
+    // topics this broker has.
+    static long AccountPosition(string account, string topicName)
+    {
+        List<string> names;
+        lock (TopicsLock) names = Topics.Keys.ToList();
+        return Positions.ContinueFrom(dataDir, account, topicName, names, NewestOf);
+    }
+
+    static long NewestOf(string name)
+    {
+        Topic t;
+        lock (TopicsLock) { if (!Topics.TryGetValue(name, out t)) return 0; }
+        lock (t.Lock) return t.NextId - 1;
+    }
+
     static string AccountOf(ServerCallContext context, string topic, string peer, string what)
     {
         string header = context.RequestHeaders.GetValue("authorization");
@@ -302,7 +308,7 @@ public class BrokerService : Broker.Broker.BrokerBase
         if (info == null)
         {
             Log($"{what} rejected topic={topic} from {peer}: Unauthenticated (subscriber token malformed, unknown or unusable)");
-            throw new RpcException(new Status(StatusCode.Unauthenticated, "unknown token"));
+            throw new RpcException(new Status(StatusCode.Unauthenticated, "login refused: unknown account token"));
         }
         if (info.Topics != null && !info.Topics.Contains(topic))
         {

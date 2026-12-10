@@ -581,16 +581,8 @@ func (b *Broker) stream(w http.ResponseWriter, r *http.Request, topicName string
 
 	t := b.topic(topicName)
 	if account != "" {
-		pos, have, err := b.pos.get(account, topicName)
-		if err == nil && !have {
-			// first start of the account on this topic: it follows from the newest message
-			// and the broker remembers that, so what is published before its first
-			// acknowledgement is not lost either
-			t.mu.Lock()
-			pos = t.NextID - 1
-			t.mu.Unlock()
-			err = b.pos.set(account, topicName, pos, false)
-		}
+		// where the account continues on this topic (see continueFrom in accounts.go)
+		pos, err := b.accountPosition(account, topicName)
 		if err != nil {
 			log.Printf("500 cannot read or write the position of %s on topic=%s: %v", account, topicName, err)
 			w.WriteHeader(500)
@@ -690,7 +682,7 @@ func (b *Broker) accountOf(w http.ResponseWriter, r *http.Request, auth, topic s
 		log.Printf("403 account %s may not read topic=%s from %s", account, topic, r.RemoteAddr)
 	default:
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		w.WriteHeader(401)
+		http.Error(w, err.Error(), 401)
 		log.Printf("401 subscriber token refused (%v) topic=%s from %s", err, topic, r.RemoteAddr)
 	}
 	return "", false

@@ -205,6 +205,37 @@ folder, builds the six Go programs for the computer into `dist/<system>-<process
 overwrites a file that exists. The demo writes its own tokens and stores them as hashes with `publishers hash`. Nothing is
 installed; Go is the one requirement.
 
+**How does a `*` subscriber follow topics created later, and what does it get after a restart?** (round 7, beyond the
+assignment) The account is the login. Its line says `*`, so every topic is allowed. The client reads the topic list
+(`GET /topics`, or `ListTopics` over gRPC) every two seconds and starts a follower for each topic it has not seen; a topic
+created later is followed live. When the subscriber is closed and started again, it logs in on each topic with the same
+token, and the broker sends what the account missed on that topic, in order, once. The rule that makes this right is in the
+position file: the first login of an account (no `.positions` file yet) starts every topic that exists at that moment from
+its newest message, so a new account does not get the old history, as before. A topic that appears later has no position
+for that account, so it is read from its first message (id 0): the account was not there when it was created and missed all of
+it. A topic the admin grants later and that already has messages is read from the start for the same reason; the README says so.
+
+**Why is `reset` different now?** Before round 7, `reset <name> <topic>` deleted the topic's position, and the next login
+would then start that topic from its newest message. Under the new rule a missing position means "read from the start", so
+`reset <topic>` now moves the position to the newest message at that moment. `reset <name>` without a topic still forgets every
+position, which makes the next login a first login (from now). The suite checks both.
+
+**What does a refused account token look like to the subscriber?** The broker answers 401 (Unauthenticated over gRPC) and the
+subscriber prints `Login refused: the broker does not know this account token`, says how to fix it, and exits with code 1. A
+topic the account may not read answers 403 (PermissionDenied): the subscriber prints it once and does not try again. Over gRPC a
+refused stream sends no headers, so the refusal is read on the first receive; the clients check both places (the Go gRPC client
+had a bug here, found by the suite, and is fixed).
+
+**How do we know the files stay right?** The live walkthrough and the suite check the position file after each login (the
+newest acknowledged id per topic), the message log (`messages.journal` and `messages.json`: ids 1..n with no gap) and that
+`subscribers.txt` still holds hashes and no plain-text secret. Both HTTP and gRPC, Go and C#.
+
+**How is the code covered?** Go: the whole suite was run against binaries built with `go build -cover`; the coverage counts
+the broker, admin and client code. C#: the broker assemblies are driven in process by two xunit tests (`Lab4/tests/coverage-cs`)
+that start each broker's entry point and call it over HTTP or gRPC, measured with the Microsoft code coverage collector. The
+numbers are in `Lab4/evidence/round-7-live-test/coverage-summary.md`. The C# suite runs the brokers as separate processes, so
+its coverage is the in-process test's, not the suite's.
+
 ## Robustness (round 5)
 
 Checked against the lab's "errors are logged, the broker never crashes": malformed or missing bodies are 400

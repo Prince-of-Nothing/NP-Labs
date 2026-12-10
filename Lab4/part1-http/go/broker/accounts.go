@@ -28,9 +28,9 @@ import (
 )
 
 var (
-	errUnknownAccount     = errors.New("unknown token")
+	errUnknownAccount     = errors.New("login refused: unknown account token")
 	errAccountsUnreadable = errors.New("subscribers file unreadable")
-	errTopicNotAllowed    = errors.New("topic not allowed")
+	errTopicNotAllowed    = errors.New("topic not allowed for this account")
 )
 
 // lookupAccount finds the account of a subscriber token in the subscribers file. The file is
@@ -174,6 +174,61 @@ func (p *posStore) set(account, topic string, id int64, onlyForward bool) error 
 	}
 	m[topic] = id
 	return p.save(account, m)
+}
+
+// continueFrom returns the id that an account continues from on a topic, and stores it.
+//
+//   - The first login of an account (no positions file yet) starts every topic that exists at
+//     that moment from its newest id, so the account starts from now and sees no old messages.
+//   - A topic that has no position for an account that has logged in before (a topic created
+//     while the account was away, or a topic granted later) is read from its first message, id 0:
+//     the account missed all of it, so it gets all of it.
+func (p *posStore) continueFrom(account, topic string, topics []string, newestOf func(string) int64) (int64, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	m, err := p.load(account)
+	if err != nil {
+		return 0, err
+	}
+	if id, ok := m[topic]; ok {
+		return id, nil
+	}
+	if _, statErr := os.Stat(p.path(account)); os.IsNotExist(statErr) {
+		for _, t := range topics {
+			m[t] = newestOf(t)
+		}
+		if _, ok := m[topic]; !ok {
+			m[topic] = newestOf(topic)
+		}
+	} else {
+		m[topic] = 0
+	}
+	if err := p.save(account, m); err != nil {
+		return 0, err
+	}
+	return m[topic], nil
+}
+
+// accountPosition is continueFrom for the topics of this broker.
+func (b *Broker) accountPosition(account, topic string) (int64, error) {
+	b.mu.Lock()
+	names := make([]string, 0, len(b.topics))
+	for name := range b.topics {
+		names = append(names, name)
+	}
+	b.mu.Unlock()
+	newestOf := func(name string) int64 {
+		b.mu.Lock()
+		t := b.topics[name]
+		b.mu.Unlock()
+		if t == nil {
+			return 0
+		}
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		return t.NextID - 1
+	}
+	return b.pos.continueFrom(account, topic, names, newestOf)
 }
 
 // forget removes the position of one topic, or all of them when topic is empty.

@@ -137,6 +137,26 @@ subscriber without a name receives only the messages published after it subscrib
 assignment says. An account (see above) keeps its position on the broker instead, so it can
 continue from another computer.
 
+## Subscribers that follow every topic (`*`)
+
+An account whose line says `*` follows every topic, including the topics created later. Give the topic
+as `*`:
+
+```bash
+./run-lab4.sh admin http subscribers add bob '*'                  # prints bob's token once
+./run-lab4.sh subscribe http http://127.0.0.1:8080 '*' - <bob's token>
+```
+
+```powershell
+.un-lab4.cmd admin http subscribers add bob '*'
+.un-lab4.cmd subscribe http http://127.0.0.1:8080 '*' - <bob's token>
+```
+
+It checks the topic list every two seconds. When you close it and start it again, it logs in on every
+topic and prints what it missed, in order, once. A token the broker does not know ends the program with
+`Login refused` and the command that makes the account (exit code 1). `subscribers reset <name> <topic>`
+moves one topic's position to the newest message.
+
 ## Tests
 
 The automated suite checks the whole behaviour: the admin commands, input rules, two publishers
@@ -145,13 +165,25 @@ and ownership, and hashed secrets. It starts its own brokers in a fresh folder f
 changes nothing in the repository.
 
 ```bash
-python3 Lab4/tests/lab4_suite.py          # Windows: python Lab4\tests\lab4_suite.py
+python3 Lab4/tests/lab4_suite.py          # Windows: python Lab4\tests\lab4_suite.py   (354 checks, about 4 minutes)
 ```
 
 It needs the six Go programs in `dist/<system>-<processor>` (`./run-lab4.sh build`) and the C# projects
 built once (`dotnet build` in `Lab4/part1-http/broker`, `Lab4/part2-grpc/broker`, and the two clients of each
 part). Name one phase to run only that part: `python3 Lab4/tests/lab4_suite.py create hashing`. The whole run
 takes a few minutes; the two 408 checks and the stalled-subscriber checks wait 30 seconds each.
+
+The suite's phases: `admin`, `robust` (HTTP input rules, 408 and Ctrl+C), `multi` (two publishers into one
+topic), `slow` (a stalled subscriber), `accounts` (accounts with every broker and client pair), `create` (topic
+creation and ownership), `hashing` (hashed secrets written by the other language's admin, plain-text migration) and
+`wildcard` (subscribers that follow `*`: login, a topic created later, a close, replay on every topic, the files,
+refused tokens). Name phases to run only those.
+
+A live walkthrough of the four brokers prints every line it shows and records it for a video:
+`python Lab4/tests/live/live.py` (Windows; see the header of the file), then
+`python Lab4/tests/live/render_video.py` renders the transcript as an animated WebP. The coverage tests of the C#
+brokers are in `Lab4/tests/coverage-cs/` (`dotnet test` in each folder, with `--collect:"XPlat Code Coverage"`); the
+numbers of round 7 are in `Lab4/evidence/round-7-live-test/coverage-summary.md`.
 
 ## What the PASS lines mean
 

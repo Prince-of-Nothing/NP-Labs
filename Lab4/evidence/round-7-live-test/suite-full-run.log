@@ -1,0 +1,393 @@
+== admin CLI (no broker running)
+  [PASS] publishers add ana (given token) exits 0
+  [PASS] duplicate publisher is refused with exit 1
+  [PASS] publishers add bob (random token) exits 0 and prints a tok- token
+  [PASS] grant ana news
+  [PASS] revoke ana grades (last topic left is news)
+  [PASS] revoking the last topic is refused (exit 1)
+  [PASS] rotate bob prints a new token
+  [PASS] remove bob exits 0
+  [PASS] remove bob again is refused (exit 1)
+  [PASS] a name with a space is refused (exit 1)
+  [PASS] a 4-character token is refused (exit 1)
+  [PASS] subscribers add alice (given token) exits 0
+  [PASS] subscribers add carol with * exits 0
+  [PASS] rewind beyond the newest stored id (empty topic) is refused (exit 1)
+  [PASS] subscribers rewind alice grades 0 exits 0
+  [PASS] subscribers reset alice grades exits 0
+  [PASS] topics exits 0 and has an OWNER column
+  [PASS] comment and CRLF endings survive an add
+  [PASS] publishers add ana (given token) exits 0
+  [PASS] duplicate publisher is refused with exit 1
+  [PASS] publishers add bob (random token) exits 0 and prints a tok- token
+  [PASS] grant ana news
+  [PASS] revoke ana grades (last topic left is news)
+  [PASS] revoking the last topic is refused (exit 1)
+  [PASS] rotate bob prints a new token
+  [PASS] remove bob exits 0
+  [PASS] remove bob again is refused (exit 1)
+  [PASS] a name with a space is refused (exit 1)
+  [PASS] a 4-character token is refused (exit 1)
+  [PASS] subscribers add alice (given token) exits 0
+  [PASS] subscribers add carol with * exits 0
+  [PASS] rewind beyond the newest stored id (empty topic) is refused (exit 1)
+  [PASS] subscribers rewind alice grades 0 exits 0
+  [PASS] subscribers reset alice grades exits 0
+  [PASS] topics exits 0 and has an OWNER column
+  [PASS] comment and CRLF endings survive an add
+  [PASS] tokens file holds hashes, not the tokens
+  [PASS] publishers list shows hashed, never the token
+  [PASS] publishers list: Go and C# print the same text
+  [PASS] subscribers list: Go and C# print the same text
+== HTTP robustness, go broker
+  [PASS] empty body -> 400
+  [PASS] blank body text -> 400
+  [PASS] invalid JSON -> 400
+  [PASS] no token on a publish -> 401 with WWW-Authenticate
+  [PASS] unknown token -> 401
+  [PASS] token for another topic -> 403
+  [PASS] root token publishes to news -> 202 (its own topic)
+  [PASS] more than 1 MiB -> 413
+  [PASS] wrong method (GET on publish path) -> 405 with Allow
+  [PASS] bad topic name (dot) -> 400
+  [PASS] bad topic name created no folder
+  [PASS] 65-character topic name -> 400
+  [PASS] unknown path -> 404
+  [PASS] GET /topics -> 200
+  [PASS] broker still running after 100 aborted connections
+  [PASS] broker still answers after the aborted connections
+  [PASS] valid publish -> 202 with an id
+  [PASS] teacher token publishes to grades -> 202
+  [PASS] slow body is answered 408 after about 30 s (go)
+  [PASS] second broker on a busy port exits with code 1
+  [PASS] Ctrl+C (SIGINT) stops the broker with exit code 0
+== HTTP robustness, cs broker
+  [PASS] empty body -> 400
+  [PASS] blank body text -> 400
+  [PASS] invalid JSON -> 400
+  [PASS] no token on a publish -> 401 with WWW-Authenticate
+  [PASS] unknown token -> 401
+  [PASS] token for another topic -> 403
+  [PASS] root token publishes to news -> 202 (its own topic)
+  [PASS] more than 1 MiB -> 413
+  [PASS] wrong method (GET on publish path) -> 405 with Allow
+  [PASS] bad topic name (dot) -> 400
+  [PASS] bad topic name created no folder
+  [PASS] 65-character topic name -> 400
+  [PASS] unknown path -> 404
+  [PASS] GET /topics -> 200
+  [PASS] broker still running after 100 aborted connections
+  [PASS] broker still answers after the aborted connections
+  [PASS] valid publish -> 202 with an id
+  [PASS] teacher token publishes to grades -> 202
+  [PASS] slow body is answered 408 after about 30 s (cs)
+  [PASS] second broker on a busy port exits with code 1
+  [FAIL] Ctrl+C (SIGINT) stops the broker with exit code 0  -- exit None
+== two publishers into one topic, go broker, http
+  [PASS] one subscriber received all 60 messages
+  [PASS] teacher's 30 messages arrive in the order sent
+  [PASS] phone's 30 messages arrive in the order sent
+  [PASS] stored ids are 1..60 with no gaps and no duplicates
+== two publishers into one topic, go broker, grpc
+  [PASS] one subscriber received all 60 messages
+  [PASS] teacher's 30 messages arrive in the order sent
+  [PASS] phone's 30 messages arrive in the order sent
+  [PASS] stored ids are 1..60 with no gaps and no duplicates
+== two publishers into one topic, cs broker, http
+  [PASS] one subscriber received all 60 messages
+  [PASS] teacher's 30 messages arrive in the order sent
+  [PASS] phone's 30 messages arrive in the order sent
+  [PASS] stored ids are 1..60 with no gaps and no duplicates
+== two publishers into one topic, cs broker, grpc
+  [PASS] one subscriber received all 60 messages
+  [PASS] teacher's 30 messages arrive in the order sent
+  [PASS] phone's 30 messages arrive in the order sent
+  [PASS] stored ids are 1..60 with no gaps and no duplicates
+== stalled subscriber, go broker, http
+  [PASS] 300 messages of 30 KB were published
+  [PASS] the subscriber that keeps reading gets all 300
+   (stalled subscriber printed 300 of 300 after it resumed; informational)
+  [PASS] broker still answers after the stall
+== stalled subscriber, go broker, grpc
+  [PASS] 300 messages of 30 KB were published
+  [PASS] the subscriber that keeps reading gets all 300
+   (stalled subscriber printed 300 of 300 after it resumed; informational)
+  [PASS] broker still answers after the stall
+== stalled subscriber, cs broker, http
+  [PASS] 300 messages of 30 KB were published
+  [PASS] the subscriber that keeps reading gets all 300
+   (stalled subscriber printed 300 of 300 after it resumed; informational)
+  [PASS] broker still answers after the stall
+== stalled subscriber, cs broker, grpc
+  [PASS] 300 messages of 30 KB were published
+  [PASS] the subscriber that keeps reading gets all 300
+   (stalled subscriber printed 300 of 300 after it resumed; informational)
+  [PASS] broker still answers after the stall
+== subscriber account, HTTP API, go broker
+  [PASS] account stream answers 200 with X-Account
+  [PASS] first start gets only the messages after it (4, 5)
+  [PASS] ack id 5 -> 204
+  [PASS] X-Resume-After is 5 on the second start
+  [PASS] second start replays the missed messages (6, 7) first
+  [PASS] ack 7 then a late ack 3 -> both 204
+  [PASS] position file keeps 7 (never moves back)
+  [PASS] unknown account token -> 401
+  [PASS] account on a topic outside its list -> 403
+  [PASS] admin rewind alice grades 4 while the broker runs
+  [PASS] after rewind 4 the account gets 5, 6, 7
+  [PASS] admin reset alice grades while the broker runs
+  [PASS] after reset the account starts from the newest (first id 8)
+== subscriber account, HTTP API, cs broker
+  [PASS] account stream answers 200 with X-Account
+  [PASS] first start gets only the messages after it (4, 5)
+  [PASS] ack id 5 -> 204
+  [PASS] X-Resume-After is 5 on the second start
+  [PASS] second start replays the missed messages (6, 7) first
+  [PASS] ack 7 then a late ack 3 -> both 204
+  [PASS] position file keeps 7 (never moves back)
+  [PASS] unknown account token -> 401
+  [PASS] account on a topic outside its list -> 403
+  [PASS] admin rewind alice grades 4 while the broker runs
+  [PASS] after rewind 4 the account gets 5, 6, 7
+  [PASS] admin reset alice grades while the broker runs
+  [PASS] after reset the account starts from the newest (first id 8)
+== account with real clients: go broker, http, go client
+  [PASS] publisher sends three messages
+  [PASS] account client prints the three live messages
+  [PASS] account client resumes and prints the two missed messages
+  [PASS] broker stored position 5 for alice
+  [PASS] after a broker restart the account still gets message six
+== account with real clients: go broker, http, cs client
+  [PASS] publisher sends three messages
+  [PASS] account client prints the three live messages
+  [PASS] account client resumes and prints the two missed messages
+  [PASS] broker stored position 5 for alice
+  [PASS] after a broker restart the account still gets message six
+== account with real clients: go broker, grpc, go client
+  [PASS] publisher sends three messages
+  [PASS] account client prints the three live messages
+  [PASS] account client resumes and prints the two missed messages
+  [PASS] broker stored position 5 for alice
+  [PASS] after a broker restart the account still gets message six
+== account with real clients: go broker, grpc, cs client
+  [PASS] publisher sends three messages
+  [PASS] account client prints the three live messages
+  [PASS] account client resumes and prints the two missed messages
+  [PASS] broker stored position 5 for alice
+  [PASS] after a broker restart the account still gets message six
+== account with real clients: cs broker, http, go client
+  [PASS] publisher sends three messages
+  [PASS] account client prints the three live messages
+  [PASS] account client resumes and prints the two missed messages
+  [PASS] broker stored position 5 for alice
+  [PASS] after a broker restart the account still gets message six
+== account with real clients: cs broker, http, cs client
+  [PASS] publisher sends three messages
+  [PASS] account client prints the three live messages
+  [PASS] account client resumes and prints the two missed messages
+  [PASS] broker stored position 5 for alice
+  [PASS] after a broker restart the account still gets message six
+== account with real clients: cs broker, grpc, go client
+  [PASS] publisher sends three messages
+  [PASS] account client prints the three live messages
+  [PASS] account client resumes and prints the two missed messages
+  [PASS] broker stored position 5 for alice
+  [PASS] after a broker restart the account still gets message six
+== account with real clients: cs broker, grpc, cs client
+  [PASS] publisher sends three messages
+  [PASS] account client prints the three live messages
+  [PASS] account client resumes and prints the two missed messages
+  [PASS] broker stored position 5 for alice
+  [PASS] after a broker restart the account still gets message six
+== topic creation and ownership, go broker, http
+  [PASS] ana (*) creates sports -> 202
+  [PASS] the owner file of sports names ana
+  [PASS] ana publishes again to its own sports -> 202
+  [PASS] teacher, not listed for sports, -> 403
+  [PASS] carol (*) cannot publish to ana's sports -> 403
+  [PASS] teacher, listed for grades, creates grades -> 202
+  [PASS] a topic created through a listed name has no owner
+  [PASS] ana (*) cannot take the existing grades -> 403
+  [PASS] phone (listed for news only) cannot create bulletin -> 403
+  [PASS] no folder was made for the refused bulletin
+  [PASS] ana, empty body on a new name -> 400 and no folder
+  [PASS] ana, invalid name (dot) -> 400 and no folder
+  [PASS] unknown token on a new name -> 401 and no folder
+  [PASS] phone creates news (listed) -> 202
+  [PASS] ana (*) cannot publish to news, which exists and is not hers -> 403
+  [PASS] carol and dan race for raceone: one 202, one 403
+  [PASS] the race winner is the owner of raceone
+  [PASS] after a restart ana still owns sports -> 202
+  [PASS] after a restart teacher is still refused on sports -> 403
+  [PASS] after a restart the race winner still owns raceone
+  [PASS] rotate ana prints a new token
+  [PASS] after the rotation the old token of ana -> 401 at the next publish
+  [PASS] the new token of ana is still the owner's -> 202
+== topic creation and ownership, go broker, grpc
+  [PASS] ana (*) creates gsports over gRPC -> published
+  [PASS] the owner file of gsports names ana
+  [PASS] teacher, not listed for gsports -> refused
+  [PASS] carol (*) cannot publish to ana's gsports -> refused
+  [PASS] ana publishes again to gsports -> published
+  [PASS] phone cannot create gbulletin -> refused, no folder
+  [PASS] after a restart ana still owns gsports -> published
+  [PASS] after a restart teacher is still refused on gsports
+== topic creation and ownership, cs broker, http
+  [PASS] ana (*) creates sports -> 202
+  [PASS] the owner file of sports names ana
+  [PASS] ana publishes again to its own sports -> 202
+  [PASS] teacher, not listed for sports, -> 403
+  [PASS] carol (*) cannot publish to ana's sports -> 403
+  [PASS] teacher, listed for grades, creates grades -> 202
+  [PASS] a topic created through a listed name has no owner
+  [PASS] ana (*) cannot take the existing grades -> 403
+  [PASS] phone (listed for news only) cannot create bulletin -> 403
+  [PASS] no folder was made for the refused bulletin
+  [PASS] ana, empty body on a new name -> 400 and no folder
+  [PASS] ana, invalid name (dot) -> 400 and no folder
+  [PASS] unknown token on a new name -> 401 and no folder
+  [PASS] phone creates news (listed) -> 202
+  [PASS] ana (*) cannot publish to news, which exists and is not hers -> 403
+  [PASS] carol and dan race for raceone: one 202, one 403
+  [PASS] the race winner is the owner of raceone
+  [PASS] after a restart ana still owns sports -> 202
+  [PASS] after a restart teacher is still refused on sports -> 403
+  [PASS] after a restart the race winner still owns raceone
+  [PASS] rotate ana prints a new token
+  [PASS] after the rotation the old token of ana -> 401 at the next publish
+  [PASS] the new token of ana is still the owner's -> 202
+== topic creation and ownership, cs broker, grpc
+  [PASS] ana (*) creates gsports over gRPC -> published
+  [PASS] the owner file of gsports names ana
+  [PASS] teacher, not listed for gsports -> refused
+  [PASS] carol (*) cannot publish to ana's gsports -> refused
+  [PASS] ana publishes again to gsports -> published
+  [PASS] phone cannot create gbulletin -> refused, no folder
+  [PASS] after a restart ana still owns gsports -> published
+  [PASS] after a restart teacher is still refused on gsports
+== hashed secrets, go broker (file written by the cs admin)
+  [PASS] the other admin stored ana's token as a hash
+  [PASS] a token hashed by the other admin is accepted -> 202
+  [PASS] a plain-text token from an older file is accepted -> 202
+  [PASS] the hashed token of ana still has its topics -> 202 on news
+  [PASS] a subscriber account hashed by the other admin reads -> 200 with X-Account
+  [PASS] a wrong account token -> 401
+  [PASS] the broker warns about plain-text tokens
+  [PASS] publishers hash converts the one plain-text token
+  [PASS] subscribers hash converts the one plain-text secret
+  [PASS] after hash the legacy token is not in the file
+  [PASS] after hash the legacy token still works -> 202
+  [PASS] after hash the old account secret still works -> 200
+  [PASS] a malformed hash line does not stop the others -> 202
+  [PASS] the malformed line never matches -> 401 for any other token
+== hashed secrets, cs broker (file written by the go admin)
+  [PASS] the other admin stored ana's token as a hash
+  [PASS] a token hashed by the other admin is accepted -> 202
+  [PASS] a plain-text token from an older file is accepted -> 202
+  [PASS] the hashed token of ana still has its topics -> 202 on news
+  [PASS] a subscriber account hashed by the other admin reads -> 200 with X-Account
+  [PASS] a wrong account token -> 401
+  [PASS] the broker warns about plain-text tokens
+  [PASS] publishers hash converts the one plain-text token
+  [PASS] subscribers hash converts the one plain-text secret
+  [PASS] after hash the legacy token is not in the file
+  [PASS] after hash the legacy token still works -> 202
+  [PASS] after hash the old account secret still works -> 200
+  [PASS] a malformed hash line does not stop the others -> 202
+  [PASS] the malformed line never matches -> 401 for any other token
+== subscriber accounts with *, go broker, http
+  [PASS] two messages are published before anyone logs in
+  [PASS] bob (*) logs in and follows every topic
+  [PASS] bob's first login starts from now: the old messages are not sent
+  [PASS] a live message on grades reaches bob
+  [PASS] a topic created later (news) is followed live
+  [PASS] a topic created by * (sports) is followed live
+  [PASS] the positions file holds bob's acknowledged ids
+  [PASS] while bob is away: grades g-4 is published
+  [PASS] while bob is away: news n-2 is published
+  [PASS] while bob is away: sports sp-2 is published
+  [PASS] while bob is away: weather w-1 is published
+  [PASS] after the login bob gets every missed message on every topic, in order, once
+  [PASS] the positions moved to the newest id of every topic
+  [PASS] the message log of grades holds ids 1..4 with no gap
+  [PASS] the message log of news holds ids 1..2 with no gap
+  [PASS] the message log of sports holds ids 1..2 with no gap
+  [PASS] the message log of weather holds ids 1..1 with no gap
+  [PASS] while alice is away, grades gets live-5 and g-6
+  [PASS] alice gets exactly the grades messages she missed (live-3, g-4, live-5, g-6), in order
+  [PASS] alice with * is refused news clearly (403) and keeps her grades
+  [PASS] an unknown account token: login refused, exit code 1, and the way to fix it
+  [PASS] subscribers.txt keeps hashed secrets for bob and alice
+== subscriber accounts with *, go broker, grpc
+  [PASS] two messages are published before anyone logs in
+  [PASS] bob (*) logs in and follows every topic
+  [PASS] bob's first login starts from now: the old messages are not sent
+  [PASS] a live message on grades reaches bob
+  [PASS] a topic created later (news) is followed live
+  [PASS] a topic created by * (sports) is followed live
+  [PASS] the positions file holds bob's acknowledged ids
+  [PASS] while bob is away: grades g-4 is published
+  [PASS] while bob is away: news n-2 is published
+  [PASS] while bob is away: sports sp-2 is published
+  [PASS] while bob is away: weather w-1 is published
+  [PASS] after the login bob gets every missed message on every topic, in order, once
+  [PASS] the positions moved to the newest id of every topic
+  [PASS] the message log of grades holds ids 1..4 with no gap
+  [PASS] the message log of news holds ids 1..2 with no gap
+  [PASS] the message log of sports holds ids 1..2 with no gap
+  [PASS] the message log of weather holds ids 1..1 with no gap
+  [PASS] while alice is away, grades gets live-5 and g-6
+  [PASS] alice gets exactly the grades messages she missed (live-3, g-4, live-5, g-6), in order
+  [PASS] alice with * is refused news clearly (403) and keeps her grades
+  [PASS] an unknown account token: login refused, exit code 1, and the way to fix it
+  [PASS] subscribers.txt keeps hashed secrets for bob and alice
+== subscriber accounts with *, cs broker, http
+  [PASS] two messages are published before anyone logs in
+  [PASS] bob (*) logs in and follows every topic
+  [PASS] bob's first login starts from now: the old messages are not sent
+  [PASS] a live message on grades reaches bob
+  [PASS] a topic created later (news) is followed live
+  [PASS] a topic created by * (sports) is followed live
+  [PASS] the positions file holds bob's acknowledged ids
+  [PASS] while bob is away: grades g-4 is published
+  [PASS] while bob is away: news n-2 is published
+  [PASS] while bob is away: sports sp-2 is published
+  [PASS] while bob is away: weather w-1 is published
+  [PASS] after the login bob gets every missed message on every topic, in order, once
+  [PASS] the positions moved to the newest id of every topic
+  [PASS] the message log of grades holds ids 1..4 with no gap
+  [PASS] the message log of news holds ids 1..2 with no gap
+  [PASS] the message log of sports holds ids 1..2 with no gap
+  [PASS] the message log of weather holds ids 1..1 with no gap
+  [PASS] while alice is away, grades gets live-5 and g-6
+  [PASS] alice gets exactly the grades messages she missed (live-3, g-4, live-5, g-6), in order
+  [PASS] alice with * is refused news clearly (403) and keeps her grades
+  [PASS] an unknown account token: login refused, exit code 1, and the way to fix it
+  [PASS] subscribers.txt keeps hashed secrets for bob and alice
+== subscriber accounts with *, cs broker, grpc
+  [PASS] two messages are published before anyone logs in
+  [PASS] bob (*) logs in and follows every topic
+  [PASS] bob's first login starts from now: the old messages are not sent
+  [PASS] a live message on grades reaches bob
+  [PASS] a topic created later (news) is followed live
+  [PASS] a topic created by * (sports) is followed live
+  [PASS] the positions file holds bob's acknowledged ids
+  [PASS] while bob is away: grades g-4 is published
+  [PASS] while bob is away: news n-2 is published
+  [PASS] while bob is away: sports sp-2 is published
+  [PASS] while bob is away: weather w-1 is published
+  [PASS] after the login bob gets every missed message on every topic, in order, once
+  [PASS] the positions moved to the newest id of every topic
+  [PASS] the message log of grades holds ids 1..4 with no gap
+  [PASS] the message log of news holds ids 1..2 with no gap
+  [PASS] the message log of sports holds ids 1..2 with no gap
+  [PASS] the message log of weather holds ids 1..1 with no gap
+  [PASS] while alice is away, grades gets live-5 and g-6
+  [PASS] alice gets exactly the grades messages she missed (live-3, g-4, live-5, g-6), in order
+  [PASS] alice with * is refused news clearly (403) and keeps her grades
+  [PASS] an unknown account token: login refused, exit code 1, and the way to fix it
+  [PASS] subscribers.txt keeps hashed secrets for bob and alice
+
+SUMMARY: 353 passed, 1 failed, 354 checks, 247 s
+  FAILED [robust-cs] Ctrl+C (SIGINT) stops the broker with exit code 0: exit None
+exit 1

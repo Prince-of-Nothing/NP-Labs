@@ -173,6 +173,33 @@ A publisher can name a topic that does not exist yet, if its line lists `*`:
 - `*` gives the right to create a topic, not the right to read or write what someone else created.
 - Decision taken for this lab: `*` applies only to the publishers whose line says so, not to every token holder.
 
+### Subscriber accounts with `*`: follow every topic, and log in again (optional, beyond the assignment)
+
+An account whose line lists `*` (`subscribers add bob '*' <token>`) follows **every** topic of the broker:
+the topics that exist and the ones created later. Give the topic argument as `*`:
+
+```
+subscriber http://localhost:8080 '*' - <bob's token>
+```
+
+- The subscriber reads the topic list every two seconds and starts a follower for each topic it has not seen,
+  so a topic created later (by the publisher's `*`, or by an admin) is followed live. It runs until Ctrl+C.
+- **Login** (the account token) is checked when each stream opens. The first login of an account starts every
+  topic that exists at that moment from its newest message, so the account sees no old messages, as before.
+  A topic that appears after that is read from its first message: the account missed all of it.
+- **Closed and started again**: the subscriber logs in again on every topic and receives what it missed, in
+  order, once. Each message is acknowledged after it is printed, so a message is not sent twice (at least once if
+  a crash happens between printing and acknowledging).
+- The broker's files hold the positions of the account (`broker-data/.positions/<account>.json`, the newest id
+  it acknowledged per topic) and the messages (`broker-data/<topic>/messages.journal` and `messages.json`). The
+  secret in `subscribers.txt` stays a hash.
+- **Errors are said in words.** An unknown account token prints `Login refused: the broker does not know this
+  account token (401)` (Unauthenticated over gRPC), says how to fix it with `broker admin subscribers add`, and the
+  subscriber exits with code 1. A topic the account may not read prints `This account may not read topic=... (403)`
+  once and is not tried again.
+- `broker admin subscribers reset <name> <topic>` moves that topic's position to the newest message now.
+  `reset <name>` without a topic forgets every position, so the next login starts from now.
+
 ### Managing publishers, accounts and topics: the admin commands (optional, beyond the assignment)
 
 Every broker (Go and C#, HTTP and gRPC) has an `admin` command that edits the tokens file and the
@@ -341,6 +368,13 @@ docker compose run --rm publisher-grpc
 ```
 
 ## Verified
+
+- Round 7 (the Windows PC; code of this round): the suite passes **353 of 354** on the first full run, the
+  one failure being the C# HTTP broker's Ctrl+Break exit, which was then fixed; the robustness phase passes 42 of 42
+  after the fix. The new `wildcard` phase (subscriber accounts with `*`: login, follow a topic created later, close,
+  replay on every topic, files, refused tokens) passes **88 of 88** on all four broker and client pairs. A live
+  walkthrough of the four brokers passes 46 of 46 checks, and the 408 on both HTTP brokers. Coverage and the video:
+  `Lab4/evidence/round-7-live-test/`.
 
 - Round 6 (the Windows PC: Windows 11, Go 1.27.4, .NET SDK 10.0.404; code of this round):
   `tests/lab4_suite.py` passes **266 of 266** checks: the admin CLI (Go and C# print the same lists), the HTTP input rules

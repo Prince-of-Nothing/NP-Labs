@@ -331,6 +331,27 @@ static class Positions
         }
     }
 
+    // The position an account continues from on a topic, stored (see the Go broker's continueFrom).
+    // The first login of an account (no positions file yet) starts every topic that exists at that
+    // moment from its newest id. A topic with no position for an account that has logged in before
+    // (created while the account was away, or granted later) is read from its first message, id 0.
+    public static long ContinueFrom(string dataDir, string account, string topic, IEnumerable<string> topics, Func<string, long> newestOf)
+    {
+        lock (posLock)
+        {
+            var m = Load(dataDir, account);
+            if (m.TryGetValue(topic, out long have)) return have;
+            if (!File.Exists(PathOf(dataDir, account)))
+            {
+                foreach (var t in topics) m[t] = newestOf(t);
+                if (!m.ContainsKey(topic)) m[topic] = newestOf(topic);
+            }
+            else m[topic] = 0;
+            Save(dataDir, account, m);
+            return m[topic];
+        }
+    }
+
     // Removes the position of one topic, or all of them when topic is empty.
     public static void Forget(string dataDir, string account, string topic)
     {
@@ -772,7 +793,17 @@ Defaults: --tokens tokens.txt (or the TOKENS_FILE variable), --subscribers subsc
     {
         if (!isSub || a.Length < 1 || a.Length > 2) throw new AdminError("usage: subscribers reset <name> [topic]");
         if (lf.Find(minFields, a[0]).Count == 0) throw new AdminError($"no such account: \"{a[0]}\"");
-        Positions.Forget(dataDir, a[0], a.Length == 2 ? a[1] : "");
-        Console.WriteLine($"{a[0]}: position forgotten; the next subscribe starts from the newest message");
+        if (a.Length == 1)
+        {
+            // every position is forgotten: the next login starts every topic from its newest message
+            Positions.Forget(dataDir, a[0], "");
+            Console.WriteLine($"{a[0]}: positions forgotten; the next login starts every topic from its newest message");
+            return;
+        }
+        // one topic: its position moves to the newest message now
+        if (!Lab4Names.ValidTopic(a[1])) throw new AdminError($"\"{a[1]}\" is not a topic name");
+        long newest = Positions.ScanTopics(dataDir).TryGetValue(a[1], out var st) ? st.Newest : 0;
+        Positions.Set(dataDir, a[0], a[1], newest, false);
+        Console.WriteLine($"{a[0]}: {a[1]} starts after id {newest} at the next subscribe (the newest message now)");
     }
 }

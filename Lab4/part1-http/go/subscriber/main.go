@@ -21,7 +21,9 @@ type Message struct {
 	Body   string `json:"body"`
 }
 
-const usage = `Usage: subscriber <brokerUrl> <topic>[,<topic>...] [name] [token]
+const usage = `Usage: subscriber <brokerUrl> <topic>[,<topic>...|*] [name] [token]
+  "*" follows every topic of the broker, including the topics created later (it checks the
+  topic list every two seconds). With an account token it is the usual "every topic" login.
   With a name, the subscriber remembers the last message it saw on each topic
   (file subscriber-<name>.state) and, when started again with the same name,
   also receives the messages published while it was away.
@@ -69,6 +71,10 @@ func main() {
 		}
 	}
 	// One stream per topic, all in parallel. The program ends when every stream has ended.
+	if len(topics) == 1 && topics[0] == "*" {
+		followAll(base, &out, state, name, token) // runs until Ctrl+C
+		return
+	}
 	var wg sync.WaitGroup
 	for _, topic := range topics {
 		wg.Add(1)
@@ -78,6 +84,73 @@ func main() {
 		}(topic)
 	}
 	wg.Wait()
+}
+
+// followAll follows every topic of the broker. It reads the topic list every two seconds and starts
+// a follower for each topic it has not seen, so a topic created later is followed too. A stream that
+// ends is started again at the next look: with an account token that logs in again and receives what
+// it missed. A topic the account may not read (403) is not tried again.
+func followAll(base string, out *sync.Mutex, state *resumeState, name, token string) {
+	say := func(line string) {
+		out.Lock()
+		fmt.Println(line)
+		out.Unlock()
+	}
+	say(fmt.Sprintf("Following every topic (*) of %s: new topics are picked up every 2 seconds. Stop with Ctrl+C.", base))
+	running := map[string]bool{}
+	var mu sync.Mutex
+	for {
+		topics, err := listTopics(base)
+		if err != nil {
+			say(fmt.Sprintf("cannot read the topic list of %s (%v); trying again", base, err))
+		}
+		for _, topic := range topics {
+			mu.Lock()
+			busy := running[topic]
+			running[topic] = true
+			mu.Unlock()
+			if busy {
+				continue
+			}
+			go func(topic string) {
+				refused := follow(base, topic, out, state, name, token)
+				mu.Lock()
+				running[topic] = refused
+				mu.Unlock()
+			}(topic)
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+// listTopics returns the names of the topics of the broker (GET /topics).
+func listTopics(base string) ([]string, error) {
+	resp, err := http.Get(base + "/topics")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the broker answered %s", resp.Status)
+	}
+	var list []struct {
+		Topic string `json:"topic"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(list))
+	for _, t := range list {
+		names = append(names, t.Topic)
+	}
+	return names, nil
+}
+
+// loginRefused ends the program with a message: the broker does not know the account token.
+func loginRefused(say func(string)) {
+	say("Login refused: the broker does not know this account token (401).")
+	say("Check the token in subscribers.txt, or make the account with: broker admin subscribers add <name> <topics|*>")
+	os.Exit(1)
 }
 
 // splitTopics turns "grades,news" into ["grades", "news"]. A single topic also works.
@@ -94,7 +167,8 @@ func splitTopics(arg string) []string {
 // follow prints the messages of one topic until its stream ends. With a state, it
 // asks for the messages after the last one it saw, and records each message after
 // printing it. A crash between the two repeats one message and never loses one.
-func follow(base, topic string, out *sync.Mutex, state *resumeState, name, token string) {
+// It returns true when the broker refused the topic for this account (403), so it is not tried again.
+func follow(base, topic string, out *sync.Mutex, state *resumeState, name, token string) bool {
 	say := func(line string) {
 		out.Lock()
 		fmt.Println(line)
@@ -123,13 +197,21 @@ func follow(base, topic string, out *sync.Mutex, state *resumeState, name, token
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		say(fmt.Sprintf("error (topic=%s): %v", topic, err))
-		return
+		return false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		// for example, 400 for an invalid topic name, or 404 for a wrong address
-		say(fmt.Sprintf("%s (topic=%s)", resp.Status, topic))
-		return
+		switch {
+		case token != "" && resp.StatusCode == http.StatusUnauthorized:
+			loginRefused(say)
+		case token != "" && resp.StatusCode == http.StatusForbidden:
+			say(fmt.Sprintf("This account may not read topic=%s (403): ask the admin to grant the topic", topic))
+			return true
+		default:
+			// for example, 400 for an invalid topic name, or 404 for a wrong address
+			say(fmt.Sprintf("%s (topic=%s)", resp.Status, topic))
+		}
+		return true
 	}
 	if token != "" {
 		// the broker keeps the position of the account
@@ -181,6 +263,7 @@ func follow(base, topic string, out *sync.Mutex, state *resumeState, name, token
 		}
 	}
 	say(fmt.Sprintf("Stream ended: topic=%s", topic))
+	return false
 }
 
 var ackClient = &http.Client{Timeout: 10 * time.Second}

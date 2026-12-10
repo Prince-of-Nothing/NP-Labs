@@ -12,13 +12,17 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	pb "nplabs/lab4grpc/pb"
 )
 
-const usage = `Usage: subscriber <brokerUrl> <topic>[,<topic>...] [name] [token]
+const usage = `Usage: subscriber <brokerUrl> <topic>[,<topic>...|*] [name] [token]
+  "*" follows every topic of the broker, including the topics created later (it checks the
+  topic list every two seconds). With an account token it is the usual "every topic" login.
   With a name, the subscriber remembers the last message it saw on each topic
   (file subscriber-<name>.state) and, when started again with the same name,
   also receives the messages published while it was away.
@@ -74,6 +78,10 @@ func main() {
 	}
 	// One stream per topic, all on the same connection, in parallel. The program ends
 	// when every stream has ended.
+	if len(topics) == 1 && topics[0] == "*" {
+		followAll(client, broker, &out, state, name, token) // runs until Ctrl+C
+		return
+	}
 	var wg sync.WaitGroup
 	for _, topic := range topics {
 		wg.Add(1)
@@ -83,6 +91,56 @@ func main() {
 		}(topic)
 	}
 	wg.Wait()
+}
+
+// followAll follows every topic of the broker. It reads the topic list every two seconds and starts
+// a follower for each topic it has not seen, so a topic created later is followed too. A stream that
+// ends is started again at the next look: with an account token that logs in again and receives what
+// it missed. A topic the account may not read (PermissionDenied) is not tried again.
+func followAll(client pb.BrokerClient, broker string, out *sync.Mutex, state *resumeState, name, token string) {
+	say := func(line string) {
+		out.Lock()
+		fmt.Println(line)
+		out.Unlock()
+	}
+	say(fmt.Sprintf("Following every topic (*) of %s: new topics are picked up every 2 seconds. Stop with Ctrl+C.", broker))
+	running := map[string]bool{}
+	var mu sync.Mutex
+	for {
+		reply, err := client.ListTopics(context.Background(), &pb.ListTopicsRequest{})
+		if err != nil {
+			say(fmt.Sprintf("cannot read the topic list of %s (%v); trying again", broker, err))
+		} else {
+			for _, info := range reply.Topics {
+				topic := info.Name
+				mu.Lock()
+				busy := running[topic]
+				running[topic] = true
+				mu.Unlock()
+				if busy {
+					continue
+				}
+				go func(topic string) {
+					refused := follow(client, broker, topic, out, state, name, token)
+					mu.Lock()
+					running[topic] = refused
+					mu.Unlock()
+				}(topic)
+			}
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+// refusedBy reports what the broker said about a call: a login refused (Unauthenticated), a topic the
+// account may not read (PermissionDenied), or neither.
+func refusedBy(err error) codes.Code { return status.Code(err) }
+
+// loginRefused ends the program with a message: the broker does not know the account token.
+func loginRefused(say func(string)) {
+	say("Login refused: the broker does not know this account token (Unauthenticated).")
+	say("Check the token in subscribers.txt, or make the account with: broker admin subscribers add <name> <topics|*>")
+	os.Exit(1)
 }
 
 // splitTopics turns "grades,news" into ["grades", "news"]. A single topic also works.
@@ -99,7 +157,9 @@ func splitTopics(arg string) []string {
 // follow prints the messages of one topic until its stream ends. With a state, it
 // asks for the messages after the last one it saw, and records each message after
 // printing it. A crash between the two repeats one message and never loses one.
-func follow(client pb.BrokerClient, broker, topic string, out *sync.Mutex, state *resumeState, name, token string) {
+// It returns true when the broker refused the topic for this account (PermissionDenied), so it is not
+// tried again.
+func follow(client pb.BrokerClient, broker, topic string, out *sync.Mutex, state *resumeState, name, token string) bool {
 	say := func(line string) {
 		out.Lock()
 		fmt.Println(line)
@@ -120,15 +180,13 @@ func follow(client pb.BrokerClient, broker, topic string, out *sync.Mutex, state
 	say(fmt.Sprintf("Subscribing to %s topic=%s", broker, topic))
 	stream, err := client.Subscribe(ctx, req)
 	if err != nil {
-		say(fmt.Sprintf("RPC error (topic=%s): %v", topic, err))
-		return
+		return refusal(say, token, topic, err)
 	}
 	if token != "" {
 		// the broker keeps the position of the account
 		md, err := stream.Header()
 		if err != nil {
-			say(fmt.Sprintf("RPC error (topic=%s): %v", topic, err))
-			return
+			return refusal(say, token, topic, err)
 		}
 		get := func(key string) string {
 			if v := md.Get(key); len(v) > 0 {
@@ -138,9 +196,8 @@ func follow(client pb.BrokerClient, broker, topic string, out *sync.Mutex, state
 		}
 		head, _ := strconv.ParseInt(get("last-id"), 10, 64)
 		from, _ := strconv.ParseInt(get("resume-after"), 10, 64)
-		if account := get("account"); account == "" {
-			say(fmt.Sprintf("warning (topic=%s): the broker did not confirm an account, so it will not keep your position", topic))
-		} else {
+		// a refused stream sends no account header: its refusal is reported by the first receive below
+		if account := get("account"); account != "" {
 			say(fmt.Sprintf("Account %q on topic=%s: resuming after id %d, %d missed message(s) first", account, topic, from, max(head-from, 0)))
 		}
 	}
@@ -148,8 +205,7 @@ func follow(client pb.BrokerClient, broker, topic string, out *sync.Mutex, state
 		// the broker sends its headers as soon as the subscription is made
 		md, err := stream.Header()
 		if err != nil {
-			say(fmt.Sprintf("RPC error (topic=%s): %v", topic, err))
-			return
+			return refusal(say, token, topic, err)
 		}
 		var head int64
 		if v := md.Get("last-id"); len(v) > 0 {
@@ -172,6 +228,15 @@ func follow(client pb.BrokerClient, broker, topic string, out *sync.Mutex, state
 			break
 		}
 		if err != nil {
+			if token != "" {
+				switch refusedBy(err) {
+				case codes.Unauthenticated:
+					loginRefused(say)
+				case codes.PermissionDenied:
+					say(fmt.Sprintf("This account may not read topic=%s (PermissionDenied): ask the admin to grant the topic", topic))
+					return true
+				}
+			}
 			say(fmt.Sprintf("stream error (topic=%s): %v", topic, err))
 			break
 		}
@@ -192,4 +257,20 @@ func follow(client pb.BrokerClient, broker, topic string, out *sync.Mutex, state
 		}
 	}
 	say(fmt.Sprintf("Stream ended: topic=%s", topic))
+	return false
+}
+
+// refusal prints a failed subscription: a refused account token ends the program, a topic the
+// account may not read is reported and reported as refused, anything else is a plain RPC error.
+func refusal(say func(string), token, topic string, err error) bool {
+	switch {
+	case token != "" && refusedBy(err) == codes.Unauthenticated:
+		loginRefused(say)
+	case token != "" && refusedBy(err) == codes.PermissionDenied:
+		say(fmt.Sprintf("This account may not read topic=%s (PermissionDenied): ask the admin to grant the topic", topic))
+		return true
+	default:
+		say(fmt.Sprintf("RPC error (topic=%s): %v", topic, err))
+	}
+	return false
 }
