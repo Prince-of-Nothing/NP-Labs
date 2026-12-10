@@ -275,15 +275,45 @@ to that topic, so the file is not overwritten; it has to be repaired or removed 
 
 \subsection{Tokens}
 The broker reads \texttt{tokens.txt}, one entry per line:
-\texttt{<token> <publisher> <topic1,topic2>}. A publish without a token, or with
+\texttt{<secret> <publisher> <topic1,topic2>}, where the secret is a salted hash of the token
+(see the two subsections below). A publish without a token, or with
 an unknown one, is rejected with 401 (HTTP) or \texttt{Unauthenticated} (gRPC). A
 valid token for a topic it does not allow is rejected with 403 or
 \texttt{PermissionDenied}. A token is always required. If the file is missing, no
 token matches, so every publish is refused: the broker fails closed. The file is read again at every publish, so a token added to it or removed from it applies to the next publish, with no restart; the broker logs the full path of the file when it starts and one line each time its content changes, and a file that cannot be read refuses every publish. With a valid
 token, the stored sender is the token's publisher, not a name supplied by the
-client. In the Go brokers a topic name may contain only letters, digits, hyphens
-and underscores (1 to 64 characters), because it becomes a directory name; the
-C\# brokers also accept dots, except the names \texttt{.} and \texttt{..}.
+client. Both languages use the same rule for a topic name: only letters, digits, hyphens and
+underscores, 1 to 64 characters, because the name becomes a directory name. A name with a dot,
+such as \texttt{bad.name}, is refused with 400 and creates no folder.
+
+\subsubsection{Hashed secrets (beyond the assignment)}
+The tokens file does not hold the tokens. Each line keeps
+\texttt{pbkdf2-sha256\$600000\$<salt>\$<key>}: a PBKDF2-HMAC-SHA256 key derived from the token with
+a random 16-byte salt and 600\,000 iterations, the figure that the OWASP guidance gives for this
+function. The administration commands print a new token once and store only the key. To check a
+token, the broker derives the key again from what the client sent, with the salt and the iteration
+count of the line, and compares the two keys in constant time. The Go broker uses the standard
+\texttt{crypto/pbkdf2} package and the C\# broker \texttt{Rfc2898DeriveBytes.Pbkdf2}, so both read the
+same format, and a file written by either language's administration command is read by the other.
+An older file with plain-text tokens still works, and the broker logs a warning;
+\texttt{publishers hash} stores those tokens as keys without changing them. Each token is derived
+once for each version of the file: the match is kept in memory until the file changes, so an edit,
+a rotation or a removal takes effect at the next publish. The cost has a limit. An unknown token is
+checked against every hashed line on every request, which takes about 70\,ms per line on the Go
+broker; a production broker would store a public key identifier with each line, so that one line is
+checked.
+
+\subsubsection{Topic creation and ownership (beyond the assignment)}
+A topic is created by its first message. A topic that is listed by name in a publisher's line is
+created this way and has no owner, as in the assignment. A publisher whose line also lists
+\texttt{*} may create any new topic name, and it becomes the owner of each topic it creates. The owner
+is written to \path{broker-data/<topic>/owner.txt}, so the right survives a restart. It belongs to
+the publisher's name and not to the token, so a rotation keeps it. For a topic that already exists,
+the token must list the topic or be its owner; otherwise the answer is 403 or \texttt{PermissionDenied}
+and no folder is made. A publish that is refused, has an empty body or has an invalid name creates
+nothing, because the checks come before the topic is created. Two publishers that race for the same
+new name are serialized by a lock: one creates the topic and the other receives 403. The administrator
+decides who may create topics; a token whose line has no \texttt{*} cannot create one.
 
 % ======================================================================
 \section{Part 1: The HTTP Broker}
@@ -424,7 +454,8 @@ subscriber first and told that the named one is an extension.
 The named subscriber above keeps its position on its own computer. A subscriber that is a
 session on a different computer each time has no such file, so a second optional addition
 lets the broker keep the position. An \emph{account} is a line
-\texttt{<token> <account> <topics>} in a second file, \path{subscribers.txt}, next to the
+\texttt{<secret> <account> <topics>}, with a hashed secret as for the tokens, in a second file,
+\path{subscribers.txt}, next to the
 tokens file. The token only allows reading and is not a publisher token. A subscriber that
 presents the account token (the \texttt{Authorization} header, or the gRPC
 \texttt{authorization} metadata) acknowledges every message after it has printed it, with
@@ -447,9 +478,11 @@ broker has an \texttt{admin} command that edits the tokens file and the accounts
 \texttt{publishers} and \texttt{subscribers} accept \texttt{list}, \texttt{add},
 \texttt{remove}, \texttt{grant}, \texttt{revoke} and \texttt{rotate}; \texttt{subscribers}
 also accepts \texttt{rewind} (replay after a chosen identifier) and \texttt{reset} (forget the
-position); and \texttt{topics} shows the stored topics and their sizes without changing
-anything. A token that is not given is made of 32 random hex digits and printed, and the lists
-show only the first eight characters of a token unless asked. The command works on the files
+position); and \texttt{topics} shows the stored topics, their sizes and owners, without changing
+anything. A token that is not given is made of 32 random hex digits. A token is printed once, when it is
+made, and the lists show \texttt{hashed} for every stored secret. \texttt{publishers hash} and
+\texttt{subscribers hash} convert plain-text secrets to hashes. A publisher's list may contain
+\texttt{*}, which lets the publisher create topics (see above). The command works on the files
 line by line, so comments and line ends stay, and a running broker reads both files at every
 use, so no restart is needed. It is deliberately not a network interface: the laboratory's
 table of HTTP methods and the gRPC contract stay as they are, and whoever can run the command
@@ -488,8 +521,9 @@ No. The sender is the publisher named in \texttt{tokens.txt} for the token that
 was used. A client-supplied sender field is ignored when authentication is on.
 
 \subsubsection{Is the token scheme secure?}
-Not by itself. Tokens are static, stored in plain text and sent without TLS. The
-scheme is adequate for a trusted laboratory network and is not a deployment
+Not by itself. Tokens are static and are sent without TLS. The file keeps only salted
+hashes of them, so a copy of the file does not reveal them, but a leaked token works until it is
+rotated. The scheme is adequate for a trusted laboratory network and is not a deployment
 design.
 
 % ======================================================================
@@ -864,6 +898,23 @@ broker with a log line and exit code 0, and a port that is already in use ends i
 line and exit code 1. The optional features are the subscriber accounts and the
 \texttt{admin} command described in the answers above; the default behaviour is unchanged.
 
+\textbf{Round 6} made the secrets safer and made the runners usable on more systems. The tokens
+and the subscriber accounts are stored as salted hashes, and a publisher line with \texttt{*} may
+create topics and owns them (both described in the tokens section). The C\# HTTP broker answers 408
+to a publisher that stops sending its body, after 30 seconds, as the Go broker does. The guided
+runners start with one command on Linux, macOS and Windows: they build the six programs for the
+computer, and they copy the sample tokens and accounts on the first run.
+
+The round 6 checks were run on the Windows PC (Windows 11 IoT Enterprise LTSC 2024, Go 1.27.4, .NET SDK
+10.0.404). The automated suite, \path{Lab4/tests/lab4_suite.py}, passed 266 of 266 checks. It covers the
+administration commands (both brokers print the same lists), the input rules and the 408 for both HTTP
+brokers, two publishers into one topic, a stalled subscriber, accounts with every broker and client pair,
+topic creation and ownership over HTTP and gRPC (including a race and a restart), and the hashed secrets,
+where each broker reads the file written by the other language's administration command. On Windows the
+suite stops the processes with a small signal shim, described in the suite. The guided demo passed its 44
+checks for both protocols with the PowerShell runner and with the bash runner under Git Bash. The Linux
+and macOS runs were not repeated in this round.
+
 The following was tested on one Linux machine (C\# built with .NET SDK 10.0.115, zero warnings
 in all six projects). The HTTP robustness suite passed 32 of 32 checks with the Go broker and
 34 of 34 with the C\# broker. The account and administration suite, 53 checks, passed on all
@@ -883,9 +934,8 @@ that resumed while a publisher was sending received exactly the identifiers 6 to
 from both C\# brokers, and the Go brokers passed the same race test again. The guided runner
 passed all 44 checks of its two demos, which now include the accounts.
 
-These runs were made on one Linux machine only. The PowerShell runner and its launcher, the
-arm64 binaries and the C\# programs on Windows were not run, and the two-device run was not
-repeated with this code.
+The rounds before round 6 were made on one Linux machine only. The arm64 binaries and the
+two-device run were not repeated with this code.
 
 These stress runs are single-machine results. The post-fix Go code was also
 re-tested across the phone and the PC (Section~\ref{sec:android-run}); that run
@@ -1019,7 +1069,8 @@ single-machine results.
 
 Round 5 added two optional features beyond the laboratory, subscriber accounts that let the broker
 keep a subscriber's position and an administration command for the tokens and accounts
-(Section~\ref{sec:changes}); the default behaviour is unchanged.
+(Section~\ref{sec:changes}); the default behaviour is unchanged. Round 6 added hashed secrets, topic
+creation with ownership and the one-command runners, which are beyond the laboratory as well.
 
 Future work would add replication or partitioning to remove the single-node
 failure point; access control for the administration beyond file permissions, or a network interface for it if several operators need one; bounded
@@ -1034,6 +1085,11 @@ The complete source code is in the NP-Labs repository, in the \path{Lab4} folder
 \large
 \url{https://github.com/Prince-of-Nothing/NP-Labs}
 \end{center}
+
+The simplest way to start is the guided runner. On Linux and macOS, from the repository root,
+\texttt{./run-lab4.sh demo} runs the complete demo for both protocols and prints a PASS or FAIL line for
+each check; on Windows the same command is \texttt{run-lab4.cmd demo}. The runner builds the programs for
+the computer and needs only Go 1.26 or later. The manual commands below do the same steps by hand.
 
 \begin{lstlisting}[caption={Build and start the HTTP broker and clients.}]
 cd Lab4/part1-http/go
@@ -1058,9 +1114,9 @@ For the Android side, each Go command is cross-built for the phone's CPU:
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
   go build -o dist/linux-arm64/lab4-http-broker ./broker
 \end{lstlisting}
-The six binaries used in this run are in the phone build tree's
-\path{dist/linux-arm64/}; the folder is ignored by Git, so it must be rebuilt
-with the command above. The C\# projects target \texttt{net10.0} and are built
+The six binaries used in this run were in the phone build tree's \path{dist/linux-arm64/}. The
+runners now build the binaries for the computer they run on into \path{dist/<system>-<processor>} on
+the first run; the folder is ignored by Git. The C\# projects target \texttt{net10.0} and are built
 with \texttt{dotnet build <project> -c Release}; all six build with .NET SDK
 10.0.403.
 
