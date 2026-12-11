@@ -77,7 +77,7 @@ Open three terminals on the phone:
 ~/run-lab4.sh subscribe http http://127.0.0.1:8080 grades
 
 # Terminal 3 — publisher; type one line per message
-~/run-lab4.sh publish http http://127.0.0.1:8080 grades Phone tok-phone
+~/run-lab4.sh publish http http://127.0.0.1:8080 grades Phone phone_Phn7kR2wZa3B
 ```
 
 gRPC variant:
@@ -85,9 +85,41 @@ gRPC variant:
 ```bash
 ~/run-lab4.sh broker grpc
 ~/run-lab4.sh subscribe grpc 127.0.0.1:5000 grades
-~/run-lab4.sh publish grpc 127.0.0.1:5000 grades Phone tok-phone
+~/run-lab4.sh publish grpc 127.0.0.1:5000 grades Phone phone_Phn7kR2wZa3B
 ```
 
+<<<<<<< Updated upstream
+=======
+One subscriber on several topics, and a named subscriber that catches up:
+
+```bash
+~/run-lab4.sh subscribe http http://127.0.0.1:8080 grades,news          # two topics
+~/run-lab4.sh subscribe http http://127.0.0.1:8080 grades,news phone    # named: also gets what it missed
+```
+
+To try the catch-up by hand: start the named subscriber, stop it with Ctrl+C,
+publish a message, start it again with the same name. The missed message arrives
+first. A subscriber without a name gets only the messages published after it
+subscribed (the assignment's rule); the catch-up for named subscribers is an
+addition.
+
+Subscriber accounts and the admin commands (optional, beyond the assignment; see `RUN-LAB4.md`):
+
+```bash
+~/run-lab4.sh admin http subscribers add grades,news          # prints the account's token and its id (id-...)
+~/run-lab4.sh subscribe http http://127.0.0.1:8080 grades,news - <account's token>
+~/run-lab4.sh admin http publishers list                      # who may publish where, with their ids
+```
+
+Stop bob with Ctrl+C, publish a message, start bob again with the same token: the
+broker (not a file on the subscriber's computer) remembers the last acknowledged id
+and sends the missed message first. `admin http subscribers reset <id>` forgets it (the id is in `subscribers list`).
+
+Tokens: the broker command keeps its own `tokens.txt` in
+`~/lab4-manual/<proto>-broker/` and never overwrites it. Add a line while the
+broker runs and the new token works on the next publish.
+
+>>>>>>> Stashed changes
 Useful commands:
 
 ```bash
@@ -113,7 +145,7 @@ For a real two-device run:
 
    ```powershell
    .\run-lab4.ps1 subscribe http http://<printed-host>:<printed-port> grades
-   .\run-lab4.ps1 publish http http://<printed-host>:<printed-port> grades PC tok-phone
+   .\run-lab4.ps1 publish http http://<printed-host>:<printed-port> grades PC phone_Phn7kR2wZa3B
    ```
 
 For gRPC use `broker grpc`, `tunnel grpc`, and `host:port` without `http://`.

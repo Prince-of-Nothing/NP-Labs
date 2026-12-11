@@ -938,4 +938,127 @@ with the command above. The C\# projects target \texttt{net10.0} and are built
 with \texttt{dotnet build <project> -c Release}; all six build with .NET SDK
 10.0.403.
 
+% ======================================================================
+\section{Beyond the Assignment: Interactive Accounts \& Topics}
+% ======================================================================
+
+The interactive feature is an \textbf{opt-in extension} that lets subscribers and publishers manage their
+topic subscriptions and entered topics at runtime, without restarting the broker or the clients.
+All defaults are unchanged: a broker started without the flag behaves exactly as before, and a
+plain subscriber or publisher without the interactive flag works as the assignment requires.
+
+\subsection{Broker flag}
+
+\begin{itemize}
+  \item \texttt{-open-registration} --- enables the self-service endpoints (\texttt{/accounts/register},
+    \texttt{/accounts/login}, \texttt{/subscriptions}, \texttt{/publishers/topics/...}). The flag is optional;
+    without it the interactive endpoints return 404. The broker still reads \texttt{tokens.txt} and
+    \texttt{subscribers.txt} on every use, so admin-created accounts and tokens work immediately.
+\end{itemize}
+
+\subsection{Client flags}
+
+\begin{itemize}
+  \item Subscriber: \texttt{-interactive} --- starts the subscriber in interactive mode. It prints a prompt
+    and accepts slash commands.
+  \item Publisher: \texttt{-interactive} --- starts the publisher in interactive mode. It prints a prompt
+    and accepts slash commands.
+\end{itemize}
+
+\subsection{Broker endpoints (enabled by \texttt{-open-registration})}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{HTTP} & \textbf{gRPC} & \textbf{Purpose} \\
+\midrule
+\texttt{POST /accounts/register} & \texttt{RegisterAccount} & Create a subscriber or publisher account; returns a token and identity. Body: \texttt{\{"password": "...", "topics": "grades,news", "publisher": false\}} \\
+\texttt{POST /accounts/login} & \texttt{LoginAccount} & Verify a token and return its type, identity and allowed topics. Body: \texttt{\{"token": "..."\}} \\
+\texttt{GET /subscriptions} & \texttt{ListSubscriptions} & List the topics the account is currently subscribed to. \\
+\texttt{PUT /subscriptions/<topic>} & \texttt{SubscribeTopic} & Subscribe the account to a topic (if allowed by its grant list). \\
+\texttt{DELETE /subscriptions/<topic>} & \texttt{UnsubscribeTopic} & Unsubscribe from a topic (position is kept; the next subscription resumes from it). \\
+\texttt{POST /publishers/topics/<topic>} & \texttt{EnterTopic} & Mark that the publisher is actively publishing to this topic (live stream starts). \\
+\texttt{DELETE /publishers/topics/<topic>} & \texttt{LeaveTopic} & Mark that the publisher left the topic (position kept; re-enter resumes live stream). \\
+\bottomrule
+\end{tabularx}
+\caption{Interactive broker endpoints (extension, opt-in via \texttt{-open-registration}).}
+\label{tab:interactive-endpoints}
+\end{table}
+
+All endpoints require a valid token in the \texttt{Authorization: Bearer <token>} header (HTTP) or
+\texttt{authorization} metadata (gRPC). Subscriber endpoints accept subscriber account tokens;
+publisher endpoints accept publisher tokens. A refused token returns 401 / \texttt{Unauthenticated};
+a topic not in the account's grant list returns 403 / \texttt{PermissionDenied}.
+
+\subsection{Slash commands (interactive clients)}
+
+\textbf{Subscriber} (\texttt{subscriber -interactive}):
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Command} & \textbf{Effect} \\
+\midrule
+\texttt{/sub <topic>} & Subscribe to a topic (if allowed by the account's grant list). \\
+\texttt{/unsub <topic>} & Unsubscribe from a topic; the broker keeps the position, so the next \texttt{/sub} resumes from it. \\
+\texttt{/topics} & List currently subscribed topics and all broker topics. \\
+\texttt{/quit} & Exit the program. \\
+\bottomrule
+\end{tabularx}
+\caption{Subscriber interactive slash commands (extension).}
+\label{tab:interactive-sub-commands}
+\end{table}
+
+\textbf{Publisher} (\texttt{publisher -interactive}):
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Command} & \textbf{Effect} \\
+\midrule
+\texttt{/enter <topic>} & Enter a topic (starts the live stream to subscribers of that topic). \\
+\texttt{/leave <topic>} & Leave a topic (stream stops; re-enter restarts the live stream without a process restart). \\
+\texttt{/use <topic>} & Switch the default topic for subsequent messages. \\
+\texttt{/topics} & List entered topics and all broker topics. \\
+\texttt{/login <token>} & Change the publisher token. \\
+\texttt{/quit} & Exit the program. \\
+\bottomrule
+\end{tabularx}
+\caption{Publisher interactive slash commands (extension).}
+\label{tab:interactive-pub-commands}
+\end{table}
+
+Lines that start with \texttt{/} are commands and are not sent. A line starting with \texttt{//} sends a
+single \texttt{/} as a message.
+
+\subsection{Behavior}
+
+\begin{itemize}
+  \item \textbf{Opt-in}: the feature is off by default. A broker without \texttt{-open-registration} does not
+    expose the endpoints; a client without \texttt{-interactive} runs in the original non-interactive
+    mode. All existing scripts, tests and demos work unchanged.
+  \item \textbf{Positions preserved}: when a subscriber unsubscribes (\texttt{/unsub}) or a publisher leaves
+    (\texttt{/leave}), the broker keeps the account's acknowledged position for that topic. The next
+    subscription or re-enter resumes the live stream from that position without restarting the
+    client or the broker.
+  \item \textbf{Live stream restart}: \texttt{/leave} followed by \texttt{/enter} on the same topic restarts the
+    live delivery immediately; the process stays running.
+  \item \textbf{No new state required}: the broker stores active subscriptions and entered topics in
+    \texttt{broker-data/.positions/subscriptions\_<id>.txt} and \texttt{entered\_<id>.txt}, written atomically
+    through temporary files, so the information survives a broker restart.
+\end{itemize}
+
+\subsection{Test coverage}
+
+The automated suite (\texttt{tests/lab4\_suite.py}) was extended with an \texttt{interactive} phase that
+exercises the endpoints and slash commands against all four broker/client combinations
+(Go/C\# broker with Go/C\# client, HTTP and gRPC). The phase checks registration, login,
+subscribe/unsubscribe, enter/leave, position preservation, and live stream restart.
+
 \end{document}

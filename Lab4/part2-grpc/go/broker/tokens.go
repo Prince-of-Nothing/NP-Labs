@@ -1,13 +1,49 @@
 package main
 
+<<<<<<< Updated upstream
+=======
+// Publisher tokens (the tokens file) and the secrets of the subscriber accounts (the
+// subscribers file). This file is the same in both Go brokers (part1-http and part2-grpc).
+//
+// One entry per line:
+//
+//	<label>_<hash> <topic1,topic2>
+//
+// A token has the form <label>_<secret>, for example grades_9f2c1d7a0b6e4f83, where the label
+// says what the token is for ("grades", "teacher", "all") and is not secret. The file keeps the
+// label in front of a salted PBKDF2-HMAC-SHA256 hash of the whole token, never the token itself:
+//
+//	grades_pbkdf2-sha256$600000$<salt, base64>$<key, base64>
+//
+// A token without a label (tok-..., sub-..., or any other text) and a line without a label work
+// as before.
+//
+// A line holds no name. The broker knows the holder by an identity derived from the stored
+// secret (identityOf). The identity is the owner of the topics the publisher creates, the key
+// of an account's positions and the sender of its messages. A line of the older format,
+// "<secret> <name> <topics>", still works: its name is the identity, and "broker admin
+// publishers hash" removes the name.
+//
+// The admin commands write hashes and print the token once. An older file that still has the
+// token in plain text keeps working; "broker admin publishers hash" converts it.
+// In a publisher's topic list "*" means: may create topics that do not exist yet (see
+// ownership.go). A subscriber account's list may be "*" for every topic.
+
+>>>>>>> Stashed changes
 import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+<<<<<<< Updated upstream
+=======
+	"regexp"
+	"strconv"
+>>>>>>> Stashed changes
 	"strings"
 	"sync"
 	"unicode/utf16"
@@ -16,8 +52,19 @@ import (
 // TokenInfo is one entry of the tokens file: the token's publisher and the topics
 // the token may publish to.
 type TokenInfo struct {
+<<<<<<< Updated upstream
 	Publisher string
 	Topics    map[string]bool
+=======
+	// Identity is how the broker knows the holder: identityOf the stored secret, or the name of
+	// a line of the older format.
+	Identity string
+	// Topics are the topics the token may use by name. For subscriber accounts nil means
+	// every topic.
+	Topics map[string]bool
+	// Create is set when a publisher's line lists "*": the publisher may create topics.
+	Create bool
+>>>>>>> Stashed changes
 }
 
 // tokenCache remembers the last state of the tokens file that was written to the log.
@@ -26,6 +73,7 @@ type tokenCache struct {
 	state string
 }
 
+<<<<<<< Updated upstream
 // lookupToken reads the tokens file on every call, so an edit takes effect at the next
 // publish, with no restart. It returns the token's entry (nil when the token is not in
 // the file) and whether the file could be read at all. A change of the file, or of
@@ -35,6 +83,114 @@ func (b *Broker) lookupToken(tok string) (*TokenInfo, bool) {
 	data, err := os.ReadFile(b.tokensFile)
 	b.tokens.mu.Lock()
 	defer b.tokens.mu.Unlock()
+=======
+const (
+	kdfPrefix     = "pbkdf2-sha256$"
+	kdfIterations = 600000 // the OWASP 2023 figure for PBKDF2-HMAC-SHA256
+	kdfSaltBytes  = 16
+	kdfKeyBytes   = 32
+)
+
+// labelRe is a label: letters, digits and "-", 1 to 32 characters. A label is not a secret.
+var labelRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,32}$`)
+
+// splitStored splits a token or a stored secret at its label: the text before the first "_", when
+// that is a valid label. Without one, label is "" and rest is the whole string.
+func splitStored(stored string) (label, rest string) {
+	if i := strings.IndexByte(stored, '_'); i > 0 && labelRe.MatchString(stored[:i]) {
+		return stored[:i], stored[i+1:]
+	}
+	return "", stored
+}
+
+// isHashed reports whether a stored secret is a hash (as opposed to a plain-text token). A hash
+// may follow a label.
+func isHashed(secret string) bool {
+	_, rest := splitStored(secret)
+	return strings.HasPrefix(rest, kdfPrefix)
+}
+
+// storeToken returns the stored form of a token: its hash, with the label in front when it has one.
+// The hash is over the whole token, label included, so the label is checked as well.
+func storeToken(token string) (string, error) {
+	label, _ := splitStored(token)
+	h, err := hashSecret(token)
+	if err != nil || label == "" {
+		return h, err
+	}
+	return label + "_" + h, nil
+}
+
+// hashSecret returns the stored form of a token: a new random salt, then PBKDF2.
+func hashSecret(secret string) (string, error) {
+	salt := make([]byte, kdfSaltBytes)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	key, err := pbkdf2.Key(sha256.New, secret, salt, kdfIterations, kdfKeyBytes)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s%d$%s$%s", kdfPrefix, kdfIterations,
+		base64.StdEncoding.EncodeToString(salt), base64.StdEncoding.EncodeToString(key)), nil
+}
+
+// secretMatches reports whether the presented token is the secret stored in one line. A
+// plain-text secret is compared as it is. A hash is derived again from the presented token
+// with the stored salt and iteration count, and the two keys are compared in constant time.
+// A malformed hash never matches.
+func secretMatches(stored, presented string) bool {
+	_, rest := splitStored(stored)
+	if !strings.HasPrefix(rest, kdfPrefix) {
+		return subtle.ConstantTimeCompare([]byte(stored), []byte(presented)) == 1
+	}
+	parts := strings.Split(rest, "$")
+	if len(parts) != 4 {
+		return false
+	}
+	iter, err := strconv.Atoi(parts[1])
+	if err != nil || iter < 1000 || iter > 10000000 {
+		return false
+	}
+	salt, errSalt := base64.StdEncoding.DecodeString(parts[2])
+	want, errKey := base64.StdEncoding.DecodeString(parts[3])
+	if errSalt != nil || errKey != nil || len(salt) == 0 || len(want) == 0 {
+		return false
+	}
+	key, err := pbkdf2.Key(sha256.New, presented, salt, iter, len(want))
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare(key, want) == 1
+}
+
+// credCache remembers the entries of one file that the presented tokens matched. Hashing
+// takes about 70 ms, so each token is hashed once per version of the file. The cache is
+// emptied as soon as the file changes, so an edit, a rotation or a removal takes effect at
+// the next publish or subscribe.
+type credCache struct {
+	mu       sync.Mutex
+	state    string // the file as last seen (a hash of its bytes), or why it was unreadable
+	verified map[[32]byte]TokenInfo
+}
+
+// credFile describes one file of credentials.
+type credFile struct {
+	path     string
+	accounts bool // the subscribers file (accounts) rather than the tokens file
+}
+
+// lookupFile finds the entry of a token. The file is read on every call. It returns nil when
+// the token is not in the file, and false when the file cannot be read at all. A change of
+// the file, or of whether it can be read, is written to the log once.
+func lookupFile(f credFile, cache *credCache, token string) (*TokenInfo, bool) {
+	abs, _ := filepath.Abs(f.path)
+	label, parse := "Tokens file", parseTokens
+	if f.accounts {
+		label, parse = "Subscribers file", parseAccounts
+	}
+	data, err := os.ReadFile(f.path)
+>>>>>>> Stashed changes
 	if err != nil {
 		state := "unreadable: " + err.Error()
 		if state != b.tokens.state {
@@ -73,21 +229,45 @@ func decodeUTF16(b []byte, order binary.ByteOrder) string {
 	return string(utf16.Decode(units))
 }
 
+<<<<<<< Updated upstream
 // parseTokens reads one entry per line: <token> <publisher> <topic1,topic2>. Fields are
 // separated by any white space, so Windows line endings and tabs are accepted. The first
 // line that names a token wins. A line with fewer than three fields is skipped and counted.
 func parseTokens(text string) (map[string]*TokenInfo, int) {
 	entries := map[string]*TokenInfo{}
+=======
+// identityOf is the identity of a line of the current format: "id-" and 16 hex digits of a
+// SHA-256 over the stored secret. It does not reveal the token. It changes only when the secret
+// changes (rotate, hash), and the admin commands then move what the broker keeps under it.
+func identityOf(secret string) string {
+	sum := sha256.Sum256([]byte("lab4-identity\n" + secret))
+	return "id-" + hex.EncodeToString(sum[:8])
+}
+
+// parseLines reads a tokens file (accounts false) or a subscribers file (accounts true). A line
+// is "<secret> <topics>", or in the older format "<secret> <name> <topics>". An account's topics
+// may be "*" (every topic); in a publisher's list "*" lets the publisher create topics. A line
+// with another number of fields is skipped and counted. A line that starts with "#" is a comment.
+func parseLines(text string, accounts bool) ([]tokenLine, int) {
+	var out []tokenLine
+>>>>>>> Stashed changes
 	skipped := 0
 	for _, line := range strings.Split(text, "\n") {
 		parts := strings.Fields(line)
 		if len(parts) == 0 {
 			continue
 		}
-		if len(parts) < 3 {
+		secret, name, topicList := parts[0], "", ""
+		switch len(parts) {
+		case 2:
+			topicList = parts[1]
+		case 3:
+			name, topicList = parts[1], parts[2]
+		default:
 			skipped++
 			continue
 		}
+<<<<<<< Updated upstream
 		if _, dup := entries[parts[0]]; dup {
 			continue
 		}
@@ -96,6 +276,35 @@ func parseTokens(text string) (map[string]*TokenInfo, int) {
 			ti.Topics[t] = true
 		}
 		entries[parts[0]] = ti
+=======
+		info := TokenInfo{Identity: name}
+		if info.Identity == "" {
+			info.Identity = identityOf(secret)
+		}
+		if accounts {
+			if topicList != "*" {
+				info.Topics = map[string]bool{}
+				for _, t := range strings.Split(topicList, ",") {
+					info.Topics[t] = true
+				}
+			}
+		} else {
+			info.Topics = map[string]bool{}
+			for _, t := range strings.Split(topicList, ",") {
+				if t == "*" {
+					info.Create = true
+				} else if t != "" {
+					info.Topics[t] = true
+				}
+			}
+		}
+		out = append(out, tokenLine{secret: secret, info: info})
+>>>>>>> Stashed changes
 	}
 	return entries, skipped
+}
+
+// parseTokens reads the tokens file. The first line whose secret matches a token wins.
+func parseTokens(text string) ([]tokenLine, int) {
+	return parseLines(text, false)
 }

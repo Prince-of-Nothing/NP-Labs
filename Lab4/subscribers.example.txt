@@ -1,0 +1,10 @@
+# Optional subscriber accounts: one line per account, <label>_<hash> <topic1,topic2> (or * for every topic).
+# The line holds no name. A token is <label>_<secret>: the label says what the account is for; the line keeps
+# the label and a salted PBKDF2-SHA256 hash of the whole token. "broker admin subscribers list" shows the
+# account's id (id-...), under which the broker keeps its position.
+# The sample accounts: reader_Rd5tV8nBqC2d (topics grades,news) and all_Al3pQ9wXeM6k (every topic).
+# Accounts only read; a publisher token is a different thing. Add one, printed once:
+#   broker admin subscribers add [<topic1,topic2>|*] [token]
+# Older lines with a name in the middle (<secret> <name> <topics>) still work.
+reader_pbkdf2-sha256$600000$tzZtgxWjKBQPoOeuA40q3A==$s/jm7vw5broX44EfzSFr2JANU3y0mjYSSk/VBV5SEs8= grades,news
+all_pbkdf2-sha256$600000$HE44Aut44qxlgNcgM5EL4g==$tfbxV5E1lmE26NtPpZba5+Fu22U1TdM63cPBUKlOIaA= *

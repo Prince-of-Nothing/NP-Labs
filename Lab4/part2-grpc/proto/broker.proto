@@ -7,6 +7,22 @@ service Broker {
   rpc Publish (PublishRequest) returns (PublishReply);
   rpc Subscribe (SubscribeRequest) returns (stream Message);
   rpc ListTopics (ListTopicsRequest) returns (ListTopicsReply);
+<<<<<<< Updated upstream
+=======
+
+  // Not part of the lab contract, an optional extension: a subscriber that has an account
+  // acknowledges the messages it has received, so the broker can keep its position.
+  rpc Ack (AckRequest) returns (AckReply);
+
+  // Interactive accounts & topics (opt-in via -open-registration)
+  rpc Register (RegisterRequest) returns (RegisterReply);
+  rpc Login (LoginRequest) returns (LoginReply);
+  rpc Sub (SubRequest) returns (SubReply);
+  rpc Unsub (UnsubRequest) returns (UnsubReply);
+  rpc ListSubscriptions (ListSubscriptionsRequest) returns (ListSubscriptionsReply);
+  rpc EnterTopic (EnterTopicRequest) returns (EnterTopicReply);
+  rpc LeaveTopic (LeaveTopicRequest) returns (LeaveTopicReply);
+>>>>>>> Stashed changes
 }
 
 // The token is not part of the request body. It travels in the "authorization"
@@ -50,3 +66,82 @@ message TopicInfo {
   string name = 1;
   int32 size = 2;
 }
+<<<<<<< Updated upstream
+=======
+
+// The subscriber (identified by its account token in the metadata) has received every
+// message of the topic up to id. The position never moves back.
+message AckRequest {
+  string topic = 1;
+  int64 id = 2;
+}
+
+message AckReply {}
+
+// Interactive accounts & topics (opt-in via -open-registration)
+
+message RegisterRequest {
+  string password = 1;
+  string topics = 2;        // comma-separated, optional; "*" means all (subscriber) or can create (publisher)
+  bool is_publisher = 3;    // true = publisher, false = subscriber
+}
+
+message RegisterReply {
+  string token = 1;         // label_password (shown once, never stored in plaintext)
+  string identity = 2;      // id-<16hex>
+}
+
+message LoginRequest {
+  string token = 1;
+}
+
+message LoginReply {
+  string type = 1;          // "subscriber" or "publisher"
+  string identity = 2;      // id-<16hex>
+  string topics = 3;        // comma-separated list (empty for none, "*" for all)
+  bool can_create = 4;      // true if publisher has "*" in topic list
+}
+
+message SubRequest {
+  string topic = 1;
+}
+
+message SubReply {
+  string status = 1;        // "subscribed", "already subscribed"
+  string topic = 2;
+}
+
+message UnsubRequest {
+  string topic = 1;
+}
+
+message UnsubReply {
+  string status = 1;        // "unsubscribed"
+  string topic = 2;
+}
+
+message ListSubscriptionsRequest {}
+
+message ListSubscriptionsReply {
+  repeated string topics = 1;
+  string identity = 2;
+}
+
+message EnterTopicRequest {
+  string topic = 1;
+}
+
+message EnterTopicReply {
+  string status = 1;        // "entered", "already entered"
+  string topic = 2;
+}
+
+message LeaveTopicRequest {
+  string topic = 1;
+}
+
+message LeaveTopicReply {
+  string status = 1;        // "left"
+  string topic = 2;
+}
+>>>>>>> Stashed changes

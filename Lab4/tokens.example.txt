@@ -1,0 +1,13 @@
+# Publisher tokens: one line per publisher, <label>_<hash> <topic1,topic2>. The line holds no name.
+# A token is <label>_<secret>. The label says what the token is for and is not secret; the line keeps the
+# label and a salted PBKDF2-SHA256 hash of the whole token, never the token itself. The broker knows the
+# holder by an id derived from the line; "broker admin publishers list" shows it (id-...).
+# The sample tokens that the guided demo and the README use: teacher_Tch9xQ2mLpR4 (topics grades,news)
+# and phone_Phn7kR2wZa3B (topic grades).
+# Add a publisher, printed once:  broker admin publishers add <topics|*> [token]
+#   (a token without one is labelled with the first topic, or "any" for *)
+# "*" in the topic list lets a publisher create topics that do not exist yet; it owns the topics it creates.
+# Older lines (<secret> <name> <topics>, plain-text tokens such as tok-...) still work;
+# "broker admin publishers hash" stores plain-text tokens as hashes and drops names.
+teacher_pbkdf2-sha256$600000$BdMTJM+b+W88EDw1Emq/Sw==$sPRjhkBnyAx/U9EkczF9wxwwe3ldRV4+PX6cm7AJXKs= grades,news
+phone_pbkdf2-sha256$600000$i+a5Ulpsq3QeXUACc2j4tw==$yBHXsW2hdOaFSp9vvvvxvzlEw17IG37kBmFlRzEaL80= grades

@@ -19,9 +19,23 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+<<<<<<< Updated upstream
 	Broker_Publish_FullMethodName    = "/broker.Broker/Publish"
 	Broker_Subscribe_FullMethodName  = "/broker.Broker/Subscribe"
 	Broker_ListTopics_FullMethodName = "/broker.Broker/ListTopics"
+=======
+	Broker_Publish_FullMethodName         = "/broker.Broker/Publish"
+	Broker_Subscribe_FullMethodName       = "/broker.Broker/Subscribe"
+	Broker_ListTopics_FullMethodName      = "/broker.Broker/ListTopics"
+	Broker_Ack_FullMethodName             = "/broker.Broker/Ack"
+	Broker_Register_FullMethodName        = "/broker.Broker/Register"
+	Broker_Login_FullMethodName           = "/broker.Broker/Login"
+	Broker_Sub_FullMethodName             = "/broker.Broker/Sub"
+	Broker_Unsub_FullMethodName           = "/broker.Broker/Unsub"
+	Broker_ListSubscriptions_FullMethodName = "/broker.Broker/ListSubscriptions"
+	Broker_EnterTopic_FullMethodName      = "/broker.Broker/EnterTopic"
+	Broker_LeaveTopic_FullMethodName      = "/broker.Broker/LeaveTopic"
+>>>>>>> Stashed changes
 )
 
 // BrokerClient is the client API for Broker service.
@@ -31,6 +45,20 @@ type BrokerClient interface {
 	Publish(ctx context.Context, in *PublishRequest, opts ...grpc.CallOption) (*PublishReply, error)
 	Subscribe(ctx context.Context, in *SubscribeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Message], error)
 	ListTopics(ctx context.Context, in *ListTopicsRequest, opts ...grpc.CallOption) (*ListTopicsReply, error)
+<<<<<<< Updated upstream
+=======
+	// Not part of the lab contract, an optional extension: a subscriber that has an account
+	// acknowledges the messages it has received, so the broker can keep its position.
+	Ack(ctx context.Context, in *AckRequest, opts ...grpc.CallOption) (*AckReply, error)
+	// Interactive accounts & topics (opt-in via -open-registration)
+	Register(ctx context.Context, in *RegisterRequest, opts ...grpc.CallOption) (*RegisterReply, error)
+	Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*LoginReply, error)
+	Sub(ctx context.Context, in *SubRequest, opts ...grpc.CallOption) (*SubReply, error)
+	Unsub(ctx context.Context, in *UnsubRequest, opts ...grpc.CallOption) (*UnsubReply, error)
+	ListSubscriptions(ctx context.Context, in *ListSubscriptionsRequest, opts ...grpc.CallOption) (*ListSubscriptionsReply, error)
+	EnterTopic(ctx context.Context, in *EnterTopicRequest, opts ...grpc.CallOption) (*EnterTopicReply, error)
+	LeaveTopic(ctx context.Context, in *LeaveTopicRequest, opts ...grpc.CallOption) (*LeaveTopicReply, error)
+>>>>>>> Stashed changes
 }
 
 type brokerClient struct {
@@ -80,6 +108,89 @@ func (c *brokerClient) ListTopics(ctx context.Context, in *ListTopicsRequest, op
 	return out, nil
 }
 
+<<<<<<< Updated upstream
+=======
+func (c *brokerClient) Ack(ctx context.Context, in *AckRequest, opts ...grpc.CallOption) (*AckReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AckReply)
+	err := c.cc.Invoke(ctx, Broker_Ack_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *brokerClient) Register(ctx context.Context, in *RegisterRequest, opts ...grpc.CallOption) (*RegisterReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RegisterReply)
+	err := c.cc.Invoke(ctx, Broker_Register_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *brokerClient) Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*LoginReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LoginReply)
+	err := c.cc.Invoke(ctx, Broker_Login_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *brokerClient) Sub(ctx context.Context, in *SubRequest, opts ...grpc.CallOption) (*SubReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SubReply)
+	err := c.cc.Invoke(ctx, Broker_Sub_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *brokerClient) Unsub(ctx context.Context, in *UnsubRequest, opts ...grpc.CallOption) (*UnsubReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UnsubReply)
+	err := c.cc.Invoke(ctx, Broker_Unsub_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *brokerClient) ListSubscriptions(ctx context.Context, in *ListSubscriptionsRequest, opts ...grpc.CallOption) (*ListSubscriptionsReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListSubscriptionsReply)
+	err := c.cc.Invoke(ctx, Broker_ListSubscriptions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *brokerClient) EnterTopic(ctx context.Context, in *EnterTopicRequest, opts ...grpc.CallOption) (*EnterTopicReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EnterTopicReply)
+	err := c.cc.Invoke(ctx, Broker_EnterTopic_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *brokerClient) LeaveTopic(ctx context.Context, in *LeaveTopicRequest, opts ...grpc.CallOption) (*LeaveTopicReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LeaveTopicReply)
+	err := c.cc.Invoke(ctx, Broker_LeaveTopic_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+>>>>>>> Stashed changes
 // BrokerServer is the server API for Broker service.
 // All implementations must embed UnimplementedBrokerServer
 // for forward compatibility.
@@ -87,6 +198,20 @@ type BrokerServer interface {
 	Publish(context.Context, *PublishRequest) (*PublishReply, error)
 	Subscribe(*SubscribeRequest, grpc.ServerStreamingServer[Message]) error
 	ListTopics(context.Context, *ListTopicsRequest) (*ListTopicsReply, error)
+<<<<<<< Updated upstream
+=======
+	// Not part of the lab contract, an optional extension: a subscriber that has an account
+	// acknowledges the messages it has received, so the broker can keep its position.
+	Ack(context.Context, *AckRequest) (*AckReply, error)
+	// Interactive accounts & topics (opt-in via -open-registration)
+	Register(context.Context, *RegisterRequest) (*RegisterReply, error)
+	Login(context.Context, *LoginRequest) (*LoginReply, error)
+	Sub(context.Context, *SubRequest) (*SubReply, error)
+	Unsub(context.Context, *UnsubRequest) (*UnsubReply, error)
+	ListSubscriptions(context.Context, *ListSubscriptionsRequest) (*ListSubscriptionsReply, error)
+	EnterTopic(context.Context, *EnterTopicRequest) (*EnterTopicReply, error)
+	LeaveTopic(context.Context, *LeaveTopicRequest) (*LeaveTopicReply, error)
+>>>>>>> Stashed changes
 	mustEmbedUnimplementedBrokerServer()
 }
 
@@ -106,6 +231,33 @@ func (UnimplementedBrokerServer) Subscribe(*SubscribeRequest, grpc.ServerStreami
 func (UnimplementedBrokerServer) ListTopics(context.Context, *ListTopicsRequest) (*ListTopicsReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListTopics not implemented")
 }
+<<<<<<< Updated upstream
+=======
+func (UnimplementedBrokerServer) Ack(context.Context, *AckRequest) (*AckReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Ack not implemented")
+}
+func (UnimplementedBrokerServer) Register(context.Context, *RegisterRequest) (*RegisterReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Register not implemented")
+}
+func (UnimplementedBrokerServer) Login(context.Context, *LoginRequest) (*LoginReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Login not implemented")
+}
+func (UnimplementedBrokerServer) Sub(context.Context, *SubRequest) (*SubReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Sub not implemented")
+}
+func (UnimplementedBrokerServer) Unsub(context.Context, *UnsubRequest) (*UnsubReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Unsub not implemented")
+}
+func (UnimplementedBrokerServer) ListSubscriptions(context.Context, *ListSubscriptionsRequest) (*ListSubscriptionsReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListSubscriptions not implemented")
+}
+func (UnimplementedBrokerServer) EnterTopic(context.Context, *EnterTopicRequest) (*EnterTopicReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method EnterTopic not implemented")
+}
+func (UnimplementedBrokerServer) LeaveTopic(context.Context, *LeaveTopicRequest) (*LeaveTopicReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method LeaveTopic not implemented")
+}
+>>>>>>> Stashed changes
 func (UnimplementedBrokerServer) mustEmbedUnimplementedBrokerServer() {}
 func (UnimplementedBrokerServer) testEmbeddedByValue()                {}
 
@@ -174,6 +326,153 @@ func _Broker_ListTopics_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+<<<<<<< Updated upstream
+=======
+func _Broker_Ack_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AckRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BrokerServer).Ack(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Broker_Ack_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BrokerServer).Ack(ctx, req.(*AckRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Broker_Register_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RegisterRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BrokerServer).Register(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Broker_Register_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BrokerServer).Register(ctx, req.(*RegisterRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Broker_Login_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LoginRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BrokerServer).Login(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Broker_Login_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BrokerServer).Login(ctx, req.(*LoginRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Broker_Sub_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SubRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BrokerServer).Sub(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Broker_Sub_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BrokerServer).Sub(ctx, req.(*SubRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Broker_Unsub_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UnsubRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BrokerServer).Unsub(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Broker_Unsub_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BrokerServer).Unsub(ctx, req.(*UnsubRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Broker_ListSubscriptions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListSubscriptionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BrokerServer).ListSubscriptions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Broker_ListSubscriptions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BrokerServer).ListSubscriptions(ctx, req.(*ListSubscriptionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Broker_EnterTopic_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EnterTopicRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BrokerServer).EnterTopic(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Broker_EnterTopic_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BrokerServer).EnterTopic(ctx, req.(*EnterTopicRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Broker_LeaveTopic_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LeaveTopicRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BrokerServer).LeaveTopic(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Broker_LeaveTopic_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BrokerServer).LeaveTopic(ctx, req.(*LeaveTopicRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+>>>>>>> Stashed changes
 // Broker_ServiceDesc is the grpc.ServiceDesc for Broker service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -189,6 +488,41 @@ var Broker_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ListTopics",
 			Handler:    _Broker_ListTopics_Handler,
 		},
+<<<<<<< Updated upstream
+=======
+		{
+			MethodName: "Ack",
+			Handler:    _Broker_Ack_Handler,
+		},
+		{
+			MethodName: "Register",
+			Handler:    _Broker_Register_Handler,
+		},
+		{
+			MethodName: "Login",
+			Handler:    _Broker_Login_Handler,
+		},
+		{
+			MethodName: "Sub",
+			Handler:    _Broker_Sub_Handler,
+		},
+		{
+			MethodName: "Unsub",
+			Handler:    _Broker_Unsub_Handler,
+		},
+		{
+			MethodName: "ListSubscriptions",
+			Handler:    _Broker_ListSubscriptions_Handler,
+		},
+		{
+			MethodName: "EnterTopic",
+			Handler:    _Broker_EnterTopic_Handler,
+		},
+		{
+			MethodName: "LeaveTopic",
+			Handler:    _Broker_LeaveTopic_Handler,
+		},
+>>>>>>> Stashed changes
 	},
 	Streams: []grpc.StreamDesc{
 		{

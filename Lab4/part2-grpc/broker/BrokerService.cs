@@ -41,14 +41,14 @@ public class BrokerService : Broker.Broker.BrokerBase
         public string Name;
         public long NextId = 1;
         public List<MessageRec> Messages = new();
-        public List<Sub> Subscribers = new();
+        public List<Subscriber> Subscribers = new();
         public string LoadError; // set when messages.json could not be read; publishes are refused
         public int Journaled; // lines in the journal not yet folded into messages.json
         public object Lock = new();
     }
     // One open Subscribe call. Deliveries are queued without blocking; the call's own
     // handler writes the queue to its client, so a slow client only slows itself.
-    class Sub
+    class Subscriber
     {
         public string Client = "?";
         public Channel<Broker.Message> Queue = Channel.CreateUnbounded<Broker.Message>();
@@ -80,6 +80,15 @@ public class BrokerService : Broker.Broker.BrokerBase
                     Log($"ERROR topic={name}: cannot read {file} ({e.Message}); publishes to this topic are refused until the file is repaired or removed");
                 }
             }
+<<<<<<< Updated upstream
+=======
+            try { Ownership.LoadOwner(dataDir, name); }
+            catch (IOException e)
+            {
+                topic.LoadError ??= e.Message;
+                Log($"ERROR topic={name}: {e.Message}; publishes to this topic are refused until the file is repaired");
+            }
+>>>>>>> Stashed changes
             if (topic.LoadError == null) ReplayJournal(topic);
             lock (TopicsLock) Topics[name] = topic;
         }
@@ -171,9 +180,53 @@ public class BrokerService : Broker.Broker.BrokerBase
             throw new RpcException(new Status(StatusCode.InvalidArgument, "invalid topic name"));
         }
         var topic = GetOrCreate(request.Topic);
+<<<<<<< Updated upstream
         var me = new Sub { Client = peer };
         lock (topic.Lock) topic.Subscribers.Add(me);
         Log($"Subscriber added topic={request.Topic} {peer}");
+=======
+        bool hasAfter = request.HasAfterId;
+        long afterId = request.AfterId;
+        if (account != null)
+        {
+            try { afterId = AccountPosition(account, request.Topic); } // see Positions.ContinueFrom in Accounts.cs
+            catch (IOException e)
+            {
+                Log($"Subscribe failed topic={request.Topic} from {peer}: cannot read or write the position of {account}: {e.Message}");
+                throw new RpcException(new Status(StatusCode.Internal, "position unavailable"));
+            }
+            hasAfter = true;
+        }
+        var me = new Subscriber { Client = peer };
+        long head;
+        string resume = "no";
+        // Subscribing and taking the replay happen under one lock, so no message falls
+        // between the replay and the live messages: everything with an id up to head is
+        // in the replay (or is deliberately skipped), everything after it is queued by
+        // the delivery loop because the subscriber is already registered.
+        lock (topic.Lock)
+        {
+            head = topic.NextId - 1;
+            if (hasAfter)
+            {
+                long after = afterId;
+                if (after > head)
+                {
+                    Log($"WARN topic={request.Topic}: resume point {after} is ahead of the newest id {head} (the broker data was probably reset); sending everything");
+                    after = 0;
+                }
+                int first = topic.Messages.FindIndex(m => m.Id > after);
+                int count = 0;
+                if (first >= 0)
+                    for (int i = first; i < topic.Messages.Count; i++) { me.Queue.Writer.TryWrite(ToProto(topic.Messages[i])); count++; }
+                resume = $"after id {after}, {count} missed messages";
+                afterId = after; // the position that was used, for the header
+            }
+            me.Skip = head;
+            topic.Subscribers.Add(me);
+        }
+        Log($"Subscriber added topic={request.Topic} {peer} client=\"{name}\" account=\"{account}\" resume={resume}");
+>>>>>>> Stashed changes
         try
         {
             // send the headers now, so the subscriber knows the stream is open before the first message
@@ -225,10 +278,17 @@ public class BrokerService : Broker.Broker.BrokerBase
                 Topic topic;
                 lock (TopicsLock) Topics.TryGetValue(msg.Topic, out topic);
                 if (topic == null) continue;
+<<<<<<< Updated upstream
                 List<Sub> subs;
                 lock (topic.Lock) subs = new List<Sub>(topic.Subscribers);
                 var m = new Broker.Message { Id = msg.Id, Topic = msg.Topic, Sender = msg.Sender, Body = msg.Body, Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(msg.Time.ToUniversalTime()) };
                 foreach (var sub in subs) sub.Queue.Writer.TryWrite(m);
+=======
+                List<Subscriber> subs;
+                lock (topic.Lock) subs = new List<Subscriber>(topic.Subscribers);
+                var m = ToProto(msg);
+                foreach (var sub in subs) if (msg.Id > sub.Skip) sub.Queue.Writer.TryWrite(m);
+>>>>>>> Stashed changes
             }
             catch (Exception e)
             {
@@ -376,8 +436,19 @@ public class BrokerService : Broker.Broker.BrokerBase
         if (added > 0) Log($"topic={topic.Name}: {added} messages restored from the journal");
     }
 
+<<<<<<< Updated upstream
     static readonly object tokenLock = new();
     static string lastTokenState = "";
+=======
+    // What the token may do with the topic (Ownership in Accounts.cs). The owner is read from the topic's folder;
+    // a topic exists when it has an owner or a folder.
+    static Access AccessTo(CredLine token, string topicName)
+    {
+        string owner = Ownership.OwnerOnDisk(dataDir, topicName);
+        bool exists = owner != "" || Ownership.FolderExists(dataDir, topicName);
+        return Ownership.Decide(token, topicName, owner, exists);
+    }
+>>>>>>> Stashed changes
 
     // Reads the tokens file on every call, so an edit takes effect at the next publish.
     // Returns the token's entry, or null when the token is not in the file. readable is
@@ -389,8 +460,23 @@ public class BrokerService : Broker.Broker.BrokerBase
         string text;
         try
         {
+<<<<<<< Updated upstream
             // File.ReadAllText detects the UTF-8 and UTF-16 byte order marks that Windows tools write
             text = File.ReadAllText(tokensFile);
+=======
+            string owner = Ownership.OwnerOnDisk(dataDir, topicName);
+            if (owner != "" || Ownership.FolderExists(dataDir, topicName))
+                return owner == publisher ? CreateResult.SameOwner : CreateResult.Taken;
+            try { Ownership.Create(dataDir, topicName, publisher); }
+            catch (TopicTakenException) { return CreateResult.Taken; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Log($"Cannot create topic {topicName}: {e.Message}");
+                return CreateResult.Failed;
+            }
+            GetOrCreate(topicName);
+            return CreateResult.Created;
+>>>>>>> Stashed changes
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         {
@@ -432,5 +518,289 @@ public class BrokerService : Broker.Broker.BrokerBase
         }
         return found;
     }
+<<<<<<< Updated upstream
     class TokenInfo { public string Publisher; public List<string> Topics; }
+=======
+
+    // --- Interactive accounts & topics (opt-in via -open-registration) ---
+
+    // Checks if open registration is enabled. Returns error status if not.
+    static RpcException CheckOpenReg()
+    {
+        if (!Accounts.OpenRegistration)
+            return new RpcException(new Status(StatusCode.Unimplemented, "interactive endpoints not enabled (use -open-registration)"));
+        return null;
+    }
+
+    // Extracts bearer token from metadata. Returns null if missing or malformed.
+    static string GetBearerToken(ServerCallContext context)
+    {
+        string auth = context.RequestHeaders.GetValue("authorization");
+        if (string.IsNullOrWhiteSpace(auth)) return null;
+        return Accounts.BearerToken(auth);
+    }
+
+    // Validates topic name format.
+    static bool ValidTopicName(string topic, out RpcException error)
+    {
+        if (!ValidTopic(topic))
+        {
+            error = new RpcException(new Status(StatusCode.InvalidArgument, "invalid topic name"));
+            return false;
+        }
+        error = null;
+        return true;
+    }
+
+    public override Task<RegisterReply> Register(RegisterRequest request, ServerCallContext context)
+    {
+        var err = CheckOpenReg();
+        if (err != null) throw err;
+
+        string client = context.Peer;
+        string password = request.Password?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(password))
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "password required"));
+
+        bool isPublisher = request.IsPublisher;
+        string topicsStr = request.Topics?.Trim() ?? "";
+        var topics = new List<string>();
+
+        if (isPublisher)
+        {
+            if (string.IsNullOrWhiteSpace(topicsStr))
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "publisher requires at least one topic"));
+            foreach (var t in topicsStr.Split(','))
+            {
+                string topic = t.Trim();
+                if (topic == "*") { topics.Add("*"); continue; }
+                if (!ValidTopic(topic))
+                    throw new RpcException(new Status(StatusCode.InvalidArgument, $"invalid topic name: {topic}"));
+                topics.Add(topic);
+            }
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(topicsStr) && topicsStr != "*")
+            {
+                foreach (var t in topicsStr.Split(','))
+                {
+                    string topic = t.Trim();
+                    if (!ValidTopic(topic))
+                        throw new RpcException(new Status(StatusCode.InvalidArgument, $"invalid topic name: {topic}"));
+                    topics.Add(topic);
+                }
+            }
+        }
+
+        string label = isPublisher ? "pub" : "sub";
+        if (topics.Count > 0 && topics[0] != "*")
+            label = topics[0];
+        else if (topics.Count > 0 && topics[0] == "*")
+            label = isPublisher ? "any" : "all";
+
+        string token = label + "_" + password;
+        string stored = Secrets.Store(token);
+        string identity = Secrets.IdentityOf(stored);
+
+        // Check for duplicate token
+        string file = isPublisher ? tokensFile : subsFile;
+        if (File.Exists(file))
+        {
+            foreach (var existingLine in File.ReadAllLines(file))
+            {
+                var parts = existingLine.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 1 && Secrets.Matches(parts[0], token))
+                    throw new RpcException(new Status(StatusCode.AlreadyExists, "token already exists"));
+            }
+        }
+
+        // Write token to file
+        string topicText = isPublisher
+            ? (topics.Count == 0 ? "" : string.Join(",", topics))
+            : (topics.Count == 0 || (topics.Count == 1 && topics[0] == "*") ? "*" : string.Join(",", topics));
+        string newLine = stored + " " + topicText + "\n";
+
+        string tmp = file + ".tmp";
+        byte[] existing = File.Exists(file) ? File.ReadAllBytes(file) : Array.Empty<byte>();
+        byte[] lineBytes = Encoding.UTF8.GetBytes(newLine);
+        byte[] all = new byte[existing.Length + lineBytes.Length];
+        Buffer.BlockCopy(existing, 0, all, 0, existing.Length);
+        Buffer.BlockCopy(lineBytes, 0, all, existing.Length, lineBytes.Length);
+        File.WriteAllBytes(tmp, all);
+        File.Move(tmp, file, overwrite: true);
+
+        Log($"Registered {(isPublisher ? "publisher" : "subscriber")} identity={identity} from {client}");
+        return Task.FromResult(new RegisterReply { Token = token, Identity = identity });
+    }
+
+    public override Task<LoginReply> Login(LoginRequest request, ServerCallContext context)
+    {
+        var err = CheckOpenReg();
+        if (err != null) throw err;
+
+        string token = request.Token?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(token))
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "token required"));
+
+        // Try subscriber file first
+        var (subIdentity, subName, subTopics, _) = Accounts.LoginSubscriber(subsFile, token, out bool subReadable, Log);
+        if (subReadable && subIdentity != null)
+        {
+            string topicsStr = subTopics == null ? "*" : string.Join(",", subTopics);
+            return Task.FromResult(new LoginReply { Type = "subscriber", Identity = subIdentity, Topics = topicsStr, CanCreate = false });
+        }
+
+        // Try publisher file
+        var (pubIdentity, pubName, pubTopics, canCreate) = Accounts.LoginPublisher(tokensFile, token, out bool pubReadable, Log);
+        if (pubReadable && pubIdentity != null)
+        {
+            string topicsStr = string.Join(",", pubTopics);
+            return Task.FromResult(new LoginReply { Type = "publisher", Identity = pubIdentity, Topics = topicsStr, CanCreate = canCreate });
+        }
+
+        throw new RpcException(new Status(StatusCode.Unauthenticated, "unknown token"));
+    }
+
+    // Validates subscriber token and returns account identity. Throws RpcException on failure.
+    static string ValidateSubscriberToken(ServerCallContext context, string topic, out CredLine info)
+    {
+        string token = GetBearerToken(context);
+        if (token == null) throw new RpcException(new Status(StatusCode.Unauthenticated, "missing token"));
+
+        info = Accounts.Lookup(subsFile, token, out bool readable, Log);
+        if (!readable) throw new RpcException(new Status(StatusCode.Unauthenticated, "subscribers file unreadable"));
+        if (info == null) throw new RpcException(new Status(StatusCode.Unauthenticated, "unknown account token"));
+        if (info.Topics != null && !info.Topics.Contains(topic) && !info.Topics.Contains("*"))
+            throw new RpcException(new Status(StatusCode.PermissionDenied, "topic not allowed for this account"));
+
+        return info.Name;
+    }
+
+    public override Task<SubReply> Sub(SubRequest request, ServerCallContext context)
+    {
+        var err = CheckOpenReg();
+        if (err != null) throw err;
+
+        string topic = request.Topic?.Trim() ?? "";
+        if (!ValidTopicName(topic, out var topicErr)) throw topicErr;
+
+        string account = ValidateSubscriberToken(context, topic, out _);
+
+        bool added = Accounts.SubscribeAccount(dataDir, account, topic);
+        string status = added ? "subscribed" : "already subscribed";
+
+        Log($"Account {account} {status} to topic={topic}");
+        return Task.FromResult(new SubReply { Status = status, Topic = topic });
+    }
+
+    public override Task<UnsubReply> Unsub(UnsubRequest request, ServerCallContext context)
+    {
+        var err = CheckOpenReg();
+        if (err != null) throw err;
+
+        string topic = request.Topic?.Trim() ?? "";
+        if (!ValidTopicName(topic, out var topicErr)) throw topicErr;
+
+        string account = ValidateSubscriberToken(context, topic, out _);
+
+        bool removed = Accounts.UnsubscribeAccount(dataDir, account, topic);
+        if (!removed)
+            throw new RpcException(new Status(StatusCode.NotFound, "subscription not found"));
+
+        Log($"Account {account} unsubscribed from topic={topic} (position kept)");
+        return Task.FromResult(new UnsubReply { Status = "unsubscribed", Topic = topic });
+    }
+
+    public override Task<ListSubscriptionsReply> ListSubscriptions(ListSubscriptionsRequest request, ServerCallContext context)
+    {
+        var err = CheckOpenReg();
+        if (err != null) throw err;
+
+        string token = GetBearerToken(context);
+        if (token == null) throw new RpcException(new Status(StatusCode.Unauthenticated, "missing token"));
+
+        // Try subscriber account first
+        var (subIdentity, _, subGranted, _) = Accounts.LoginSubscriber(subsFile, token, out bool subReadable, Log);
+        if (subReadable && subIdentity != null)
+        {
+            var topics = Accounts.ListSubscriptions(dataDir, subIdentity);
+            if (topics.Count == 0 && subGranted == null)
+            {
+                // Wildcard account - list all broker topics
+                lock (TopicsLock) foreach (var name in Topics.Keys) topics.Add(name);
+            }
+            topics.Sort(StringComparer.Ordinal);
+            return Task.FromResult(new ListSubscriptionsReply { Topics = { topics }, Identity = subIdentity });
+        }
+
+        // Try publisher token
+        var (pubIdentity, _, _, _) = Accounts.LoginPublisher(tokensFile, token, out bool pubReadable, Log);
+        if (pubReadable && pubIdentity != null)
+        {
+            var topics = Accounts.ListEnteredTopics(dataDir, pubIdentity);
+            return Task.FromResult(new ListSubscriptionsReply { Topics = { topics }, Identity = pubIdentity });
+        }
+
+        throw new RpcException(new Status(StatusCode.Unauthenticated, "unknown token"));
+    }
+
+    // Validates publisher token and returns publisher identity. Throws RpcException on failure.
+    static string ValidatePublisherToken(ServerCallContext context, string topic, out CredLine info, out bool canCreate)
+    {
+        string token = GetBearerToken(context);
+        if (token == null) throw new RpcException(new Status(StatusCode.Unauthenticated, "missing token"));
+
+        info = Publishers.Lookup(tokensFile, token, out bool readable, Log);
+        if (!readable) throw new RpcException(new Status(StatusCode.Unauthenticated, "tokens file unreadable"));
+        if (info == null) throw new RpcException(new Status(StatusCode.Unauthenticated, "unknown publisher token"));
+
+        canCreate = info.Create;
+        bool allowed = info.Topics.Contains(topic) || canCreate;
+        if (!allowed)
+        {
+            string owner = Ownership.OwnerOnDisk(dataDir, topic);
+            bool exists = owner != "" || Ownership.FolderExists(dataDir, topic);
+            if (exists && owner == info.Name) allowed = true;
+        }
+        if (!allowed) throw new RpcException(new Status(StatusCode.PermissionDenied, "topic not allowed for this publisher"));
+
+        return info.Name;
+    }
+
+    public override Task<EnterTopicReply> EnterTopic(EnterTopicRequest request, ServerCallContext context)
+    {
+        var err = CheckOpenReg();
+        if (err != null) throw err;
+
+        string topic = request.Topic?.Trim() ?? "";
+        if (!ValidTopicName(topic, out var topicErr)) throw topicErr;
+
+        string publisher = ValidatePublisherToken(context, topic, out _, out _);
+
+        bool added = Accounts.EnterTopic(dataDir, publisher, topic);
+        string status = added ? "entered" : "already entered";
+
+        Log($"Publisher {publisher} {status} topic={topic}");
+        return Task.FromResult(new EnterTopicReply { Status = status, Topic = topic });
+    }
+
+    public override Task<LeaveTopicReply> LeaveTopic(LeaveTopicRequest request, ServerCallContext context)
+    {
+        var err = CheckOpenReg();
+        if (err != null) throw err;
+
+        string topic = request.Topic?.Trim() ?? "";
+        if (!ValidTopicName(topic, out var topicErr)) throw topicErr;
+
+        string publisher = ValidatePublisherToken(context, topic, out _, out _);
+
+        bool removed = Accounts.LeaveTopic(dataDir, publisher, topic);
+        if (!removed)
+            throw new RpcException(new Status(StatusCode.NotFound, "topic not entered"));
+
+        Log($"Publisher {publisher} left topic={topic}");
+        return Task.FromResult(new LeaveTopicReply { Status = "left", Topic = topic });
+    }
+>>>>>>> Stashed changes
 }
