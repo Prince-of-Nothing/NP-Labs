@@ -1,0 +1,1390 @@
+{"t": 0.0, "pane": "cmd", "text": "Lab 4 live test: the four brokers (Go and C#, HTTP and gRPC), one scenario each", "kind": "section", "hold": 2500}
+{"t": 0.0, "pane": "cmd", "text": "GO HTTP broker  -  publishers, * accounts, topic creation, replay", "kind": "section", "hold": 1800}
+{"t": 0.0, "pane": "cmd", "text": "$ broker admin publishers add ana * tok-ana-000001", "kind": "line", "hold": null}
+{"t": 0.1, "pane": "cmd", "text": "  Added publisher ana, topics *", "kind": "line", "hold": null}
+{"t": 0.1, "pane": "cmd", "text": "  Token: tok-ana-000001", "kind": "line", "hold": null}
+{"t": 0.1, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 0.1, "pane": "cmd", "text": "$ broker admin publishers add teacher grades,news,* tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 0.26, "pane": "cmd", "text": "  Added publisher teacher, topics grades,news,*", "kind": "line", "hold": null}
+{"t": 0.26, "pane": "cmd", "text": "  Token: tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 0.26, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 0.26, "pane": "cmd", "text": "$ broker admin subscribers add bob * sub-bob-000001", "kind": "line", "hold": null}
+{"t": 0.35, "pane": "cmd", "text": "  Added account bob, topics *", "kind": "line", "hold": null}
+{"t": 0.35, "pane": "cmd", "text": "  Token: sub-bob-000001", "kind": "line", "hold": null}
+{"t": 0.35, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 0.35, "pane": "cmd", "text": "$ broker admin subscribers add alice grades sub-alice-000001", "kind": "line", "hold": null}
+{"t": 0.52, "pane": "cmd", "text": "  Added account alice, topics grades", "kind": "line", "hold": null}
+{"t": 0.52, "pane": "cmd", "text": "  Token: sub-alice-000001", "kind": "line", "hold": null}
+{"t": 0.52, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 0.52, "pane": "cmd", "text": "$ broker admin publishers list", "kind": "line", "hold": null}
+{"t": 0.53, "pane": "cmd", "text": "  PUBLISHER  TOPICS         TOKEN", "kind": "line", "hold": null}
+{"t": 0.53, "pane": "cmd", "text": "  ana        *              hashed", "kind": "line", "hold": null}
+{"t": 0.53, "pane": "cmd", "text": "  teacher    grades,news,*  hashed", "kind": "line", "hold": null}
+{"t": 0.53, "pane": "cmd", "text": "$ start the GO HTTP broker on port 49647", "kind": "cmd", "hold": null}
+{"t": 1.45, "pane": "cmd", "text": "$ publish grades as teacher: old-1", "kind": "line", "hold": null}
+{"t": 1.62, "pane": "cmd", "text": "  202 Accepted: {\"id\":1,\"topic\":\"grades\",\"sender\":\"teacher\",\"body\":\"old-1\",\"time\":\"2026-12-10T11:30:20.639928Z\"}", "kind": "line", "hold": null}
+{"t": 1.62, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 1.62, "pane": "cmd", "text": "$ publish grades as teacher: old-2", "kind": "line", "hold": null}
+{"t": 1.64, "pane": "cmd", "text": "  202 Accepted: {\"id\":2,\"topic\":\"grades\",\"sender\":\"teacher\",\"body\":\"old-2\",\"time\":\"2026-12-10T11:30:20.6597155Z\"}", "kind": "line", "hold": null}
+{"t": 1.64, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 1.64, "pane": "cmd", "text": "$ subscribe alice: grades - sub-alice-000001", "kind": "line", "hold": null}
+{"t": 2.55, "pane": "broker", "text": "2026/12/10 13:30:19 Tokens file: C:\\Users\\DINUSA~1\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\go-http\\tokens.txt (read on every publish)", "kind": "broker", "hold": null}
+{"t": 2.55, "pane": "broker", "text": "2026/12/10 13:30:19 Broker listening on 127.0.0.1:49647", "kind": "broker", "hold": null}
+{"t": 2.55, "pane": "broker", "text": "2026/12/10 13:30:20 POST /topics/grades/messages from 127.0.0.1:49651", "kind": "broker", "hold": null}
+{"t": 2.55, "pane": "broker", "text": "2026/12/10 13:30:20 Tokens file loaded: C:\\Users\\DINUSA~1\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\go-http\\tokens.txt (2 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 2.55, "pane": "broker", "text": "2026/12/10 13:30:20 Publish accepted id=1 topic=grades publisher=teacher from 127.0.0.1:49651", "kind": "broker", "hold": null}
+{"t": 2.55, "pane": "broker", "text": "2026/12/10 13:30:20 POST /topics/grades/messages from 127.0.0.1:49652", "kind": "broker", "hold": null}
+{"t": 2.55, "pane": "broker", "text": "2026/12/10 13:30:20 Publish accepted id=2 topic=grades publisher=teacher from 127.0.0.1:49652", "kind": "broker", "hold": null}
+{"t": 2.55, "pane": "broker", "text": "2026/12/10 13:30:20 GET /topics/grades/stream from 127.0.0.1:49653", "kind": "broker", "hold": null}
+{"t": 2.55, "pane": "broker", "text": "2026/12/10 13:30:20 Subscribers file loaded: C:\\Users\\DINUSA~1\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\go-http\\subscribers.txt (2 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 2.55, "pane": "broker", "text": "2026/12/10 13:30:20 Subscriber added topic=grades 127.0.0.1:49653 client=\"\" account=\"alice\" resume=after id 2, 0 missed messages", "kind": "broker", "hold": null}
+{"t": 2.55, "pane": "alice", "text": "Subscribing to http://127.0.0.1:49647 topic=grades", "kind": "sub", "hold": null}
+{"t": 2.55, "pane": "alice", "text": "Account \"alice\" on topic=grades: resuming after id 2, 0 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 2.55, "pane": "cmd", "text": "$ subscribe bob: * - sub-bob-000001", "kind": "line", "hold": null}
+{"t": 2.86, "pane": "cmd", "text": "PASS bob (*) logs in: he follows every topic and starts from now", "kind": "pass", "hold": 900}
+{"t": 2.86, "pane": "broker", "text": "2026/12/10 13:30:21 Subscriber gone topic=grades 127.0.0.1:49653 client=\"\"", "kind": "broker", "hold": null}
+{"t": 2.86, "pane": "broker", "text": "2026/12/10 13:30:21 GET /topics from 127.0.0.1:49654", "kind": "broker", "hold": null}
+{"t": 2.86, "pane": "broker", "text": "2026/12/10 13:30:21 200 GET /topics from 127.0.0.1:49654: 1 topics", "kind": "broker", "hold": null}
+{"t": 2.86, "pane": "broker", "text": "2026/12/10 13:30:21 GET /topics/grades/stream from 127.0.0.1:49654", "kind": "broker", "hold": null}
+{"t": 2.86, "pane": "broker", "text": "2026/12/10 13:30:21 Subscriber added topic=grades 127.0.0.1:49654 client=\"\" account=\"bob\" resume=after id 2, 0 missed messages", "kind": "broker", "hold": null}
+{"t": 2.86, "pane": "bob", "text": "Following every topic (*) of http://127.0.0.1:49647: new topics are picked up every 2 seconds. Stop with Ctrl+C.", "kind": "sub", "hold": null}
+{"t": 2.86, "pane": "bob", "text": "Subscribing to http://127.0.0.1:49647 topic=grades", "kind": "sub", "hold": null}
+{"t": 2.86, "pane": "bob", "text": "Account \"bob\" on topic=grades: resuming after id 2, 0 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 2.86, "pane": "cmd", "text": "$ publish grades as teacher: live-3", "kind": "line", "hold": null}
+{"t": 2.87, "pane": "cmd", "text": "  202 Accepted: {\"id\":3,\"topic\":\"grades\",\"sender\":\"teacher\",\"body\":\"live-3\",\"time\":\"2026-12-10T11:30:21.8955405Z\"}", "kind": "line", "hold": null}
+{"t": 2.87, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 2.87, "pane": "cmd", "text": "PASS live message on grades reaches bob", "kind": "pass", "hold": 900}
+{"t": 2.87, "pane": "cmd", "text": "$ publish news as teacher: n-1", "kind": "line", "hold": null}
+{"t": 2.89, "pane": "cmd", "text": "  202 Accepted: {\"id\":1,\"topic\":\"news\",\"sender\":\"teacher\",\"body\":\"n-1\",\"time\":\"2026-12-10T11:30:21.9145347Z\"}", "kind": "line", "hold": null}
+{"t": 2.89, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 4.7, "pane": "cmd", "text": "PASS a topic created later (news) is followed live", "kind": "pass", "hold": 900}
+{"t": 4.7, "pane": "cmd", "text": "$ publish sports as ana: sp-1", "kind": "line", "hold": null}
+{"t": 4.79, "pane": "cmd", "text": "  202 Accepted: {\"id\":1,\"topic\":\"sports\",\"sender\":\"ana\",\"body\":\"sp-1\",\"time\":\"2026-12-10T11:30:23.8121868Z\"}", "kind": "line", "hold": null}
+{"t": 4.79, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 6.6, "pane": "cmd", "text": "PASS ana (*) creates sports, and bob follows it live", "kind": "pass", "hold": 900}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:21 POST /topics/grades/messages from 127.0.0.1:49655", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:21 Publish accepted id=3 topic=grades publisher=teacher from 127.0.0.1:49655", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:21 Delivered id=3 topic=grades to 127.0.0.1:49654: ok", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:21 POST /topics/grades/ack from 127.0.0.1:49656", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:21 Ack id=3 topic=grades account=bob from 127.0.0.1:49656: ok", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:21 POST /topics/news/messages from 127.0.0.1:49657", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:21 Publish accepted id=1 topic=news publisher=teacher from 127.0.0.1:49657", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:23 GET /topics from 127.0.0.1:49656", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:23 200 GET /topics from 127.0.0.1:49656: 2 topics", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:23 GET /topics/news/stream from 127.0.0.1:49656", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:23 Subscriber added topic=news 127.0.0.1:49656 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:23 Delivered id=1 topic=news to 127.0.0.1:49656: ok", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:23 POST /topics/news/ack from 127.0.0.1:49658", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:23 Ack id=1 topic=news account=bob from 127.0.0.1:49658: ok", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:23 POST /topics/sports/messages from 127.0.0.1:49659", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:23 Topic created topic=sports owner=ana from 127.0.0.1:49659", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:23 Publish accepted id=1 topic=sports publisher=ana from 127.0.0.1:49659", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:25 GET /topics from 127.0.0.1:49658", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:25 200 GET /topics from 127.0.0.1:49658: 3 topics", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:25 GET /topics/sports/stream from 127.0.0.1:49658", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:25 Subscriber added topic=sports 127.0.0.1:49658 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:25 Delivered id=1 topic=sports to 127.0.0.1:49658: ok", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:25 POST /topics/sports/ack from 127.0.0.1:49660", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "broker", "text": "2026/12/10 13:30:25 Ack id=1 topic=sports account=bob from 127.0.0.1:49660: ok", "kind": "broker", "hold": null}
+{"t": 6.6, "pane": "bob", "text": "[grades] teacher: live-3", "kind": "sub", "hold": null}
+{"t": 6.6, "pane": "bob", "text": "Subscribing to http://127.0.0.1:49647 topic=news", "kind": "sub", "hold": null}
+{"t": 6.6, "pane": "bob", "text": "Account \"bob\" on topic=news: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 6.6, "pane": "bob", "text": "[news] teacher: n-1", "kind": "sub", "hold": null}
+{"t": 6.6, "pane": "bob", "text": "Subscribing to http://127.0.0.1:49647 topic=sports", "kind": "sub", "hold": null}
+{"t": 6.6, "pane": "bob", "text": "Account \"bob\" on topic=sports: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 6.6, "pane": "bob", "text": "[sports] ana: sp-1", "kind": "sub", "hold": null}
+{"t": 6.6, "pane": "cmd", "text": "$ broker admin topics (owners are kept on disk)", "kind": "line", "hold": null}
+{"t": 6.6, "pane": "cmd", "text": "$ publish sports as teacher: not mine", "kind": "line", "hold": null}
+{"t": 6.61, "pane": "cmd", "text": "  403 Forbidden: ", "kind": "line", "hold": null}
+{"t": 6.61, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 6.61, "pane": "cmd", "text": "$ publish sports as teacher: again", "kind": "line", "hold": null}
+{"t": 6.63, "pane": "cmd", "text": "  403 Forbidden: ", "kind": "line", "hold": null}
+{"t": 6.63, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 6.63, "pane": "cmd", "text": "PASS teacher is refused on ana's sports (403 / PermissionDenied)", "kind": "pass", "hold": 900}
+{"t": 7.03, "pane": "broker", "text": "2026/12/10 13:30:25 POST /topics/sports/messages from 127.0.0.1:49661", "kind": "broker", "hold": null}
+{"t": 7.03, "pane": "broker", "text": "2026/12/10 13:30:25 Publish forbidden 127.0.0.1:49661 topic=sports publisher=teacher", "kind": "broker", "hold": null}
+{"t": 7.03, "pane": "broker", "text": "2026/12/10 13:30:25 POST /topics/sports/messages from 127.0.0.1:49662", "kind": "broker", "hold": null}
+{"t": 7.03, "pane": "broker", "text": "2026/12/10 13:30:25 Publish forbidden 127.0.0.1:49662 topic=sports publisher=teacher", "kind": "broker", "hold": null}
+{"t": 7.03, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber gone topic=grades 127.0.0.1:49654 client=\"\"", "kind": "broker", "hold": null}
+{"t": 7.03, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber gone topic=sports 127.0.0.1:49658 client=\"\"", "kind": "broker", "hold": null}
+{"t": 7.03, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber gone topic=news 127.0.0.1:49656 client=\"\"", "kind": "broker", "hold": null}
+{"t": 7.03, "pane": "cmd", "text": "$ publish grades as teacher: g-4", "kind": "line", "hold": null}
+{"t": 7.05, "pane": "cmd", "text": "  202 Accepted: {\"id\":4,\"topic\":\"grades\",\"sender\":\"teacher\",\"body\":\"g-4\",\"time\":\"2026-12-10T11:30:26.0713436Z\"}", "kind": "line", "hold": null}
+{"t": 7.05, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 7.05, "pane": "cmd", "text": "$ publish news as teacher: n-2", "kind": "line", "hold": null}
+{"t": 7.07, "pane": "cmd", "text": "  202 Accepted: {\"id\":2,\"topic\":\"news\",\"sender\":\"teacher\",\"body\":\"n-2\",\"time\":\"2026-12-10T11:30:26.0893832Z\"}", "kind": "line", "hold": null}
+{"t": 7.07, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 7.07, "pane": "cmd", "text": "$ publish sports as ana: sp-2", "kind": "line", "hold": null}
+{"t": 7.09, "pane": "cmd", "text": "  202 Accepted: {\"id\":2,\"topic\":\"sports\",\"sender\":\"ana\",\"body\":\"sp-2\",\"time\":\"2026-12-10T11:30:26.1082132Z\"}", "kind": "line", "hold": null}
+{"t": 7.09, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 7.09, "pane": "cmd", "text": "$ publish weather as teacher: w-1", "kind": "line", "hold": null}
+{"t": 7.11, "pane": "cmd", "text": "  202 Accepted: {\"id\":1,\"topic\":\"weather\",\"sender\":\"teacher\",\"body\":\"w-1\",\"time\":\"2026-12-10T11:30:26.131343Z\"}", "kind": "line", "hold": null}
+{"t": 7.11, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 7.11, "pane": "cmd", "text": "$ subscribe bob (login again): * - sub-bob-000001", "kind": "line", "hold": null}
+{"t": 7.42, "pane": "cmd", "text": "PASS bob logs in again and gets every missed message on every topic, in order", "kind": "pass", "hold": 900}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 POST /topics/grades/messages from 127.0.0.1:49663", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Publish accepted id=4 topic=grades publisher=teacher from 127.0.0.1:49663", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 POST /topics/news/messages from 127.0.0.1:49666", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Publish accepted id=2 topic=news publisher=teacher from 127.0.0.1:49666", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 POST /topics/sports/messages from 127.0.0.1:49667", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Publish accepted id=2 topic=sports publisher=ana from 127.0.0.1:49667", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 POST /topics/weather/messages from 127.0.0.1:49671", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Topic created topic=weather owner=teacher from 127.0.0.1:49671", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Publish accepted id=1 topic=weather publisher=teacher from 127.0.0.1:49671", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 GET /topics from 127.0.0.1:49672", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 200 GET /topics from 127.0.0.1:49672: 4 topics", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 GET /topics/weather/stream from 127.0.0.1:49672", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 GET /topics/grades/stream from 127.0.0.1:49674", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 GET /topics/news/stream from 127.0.0.1:49675", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 GET /topics/sports/stream from 127.0.0.1:49676", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber added topic=weather 127.0.0.1:49672 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Delivered id=1 topic=weather to 127.0.0.1:49672: ok", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber added topic=news 127.0.0.1:49675 client=\"\" account=\"bob\" resume=after id 1, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Delivered id=2 topic=news to 127.0.0.1:49675: ok", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber added topic=grades 127.0.0.1:49674 client=\"\" account=\"bob\" resume=after id 3, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Delivered id=4 topic=grades to 127.0.0.1:49674: ok", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber added topic=sports 127.0.0.1:49676 client=\"\" account=\"bob\" resume=after id 1, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Delivered id=2 topic=sports to 127.0.0.1:49676: ok", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 POST /topics/weather/ack from 127.0.0.1:49677", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 POST /topics/sports/ack from 127.0.0.1:49678", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 POST /topics/grades/ack from 127.0.0.1:49679", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 POST /topics/news/ack from 127.0.0.1:49680", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Ack id=1 topic=weather account=bob from 127.0.0.1:49677: ok", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Ack id=2 topic=sports account=bob from 127.0.0.1:49678: ok", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Ack id=4 topic=grades account=bob from 127.0.0.1:49679: ok", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "broker", "text": "2026/12/10 13:30:26 Ack id=2 topic=news account=bob from 127.0.0.1:49680: ok", "kind": "broker", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "Following every topic (*) of http://127.0.0.1:49647: new topics are picked up every 2 seconds. Stop with Ctrl+C.", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:49647 topic=weather", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:49647 topic=grades", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:49647 topic=news", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:49647 topic=sports", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "Account \"bob\" on topic=weather: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "[weather] teacher: w-1", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "Account \"bob\" on topic=sports: resuming after id 1, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "[sports] ana: sp-2", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "Account \"bob\" on topic=grades: resuming after id 3, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "[grades] teacher: g-4", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "Account \"bob\" on topic=news: resuming after id 1, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "bob (login again)", "text": "[news] teacher: n-2", "kind": "sub", "hold": null}
+{"t": 7.42, "pane": "cmd", "text": "bob's position file: {\"grades\": 4, \"news\": 2, \"sports\": 2, \"weather\": 1}", "kind": "line", "hold": null}
+{"t": 7.42, "pane": "cmd", "text": "PASS the positions moved to the newest id of every topic", "kind": "pass", "hold": 900}
+{"t": 7.82, "pane": "cmd", "text": "$ subscribe alice (login again): grades - sub-alice-000001", "kind": "line", "hold": null}
+{"t": 8.13, "pane": "cmd", "text": "PASS alice gets exactly the grades messages she missed (live-3, g-4), in order", "kind": "pass", "hold": 900}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber gone topic=news 127.0.0.1:49675 client=\"\"", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber gone topic=sports 127.0.0.1:49676 client=\"\"", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber gone topic=grades 127.0.0.1:49674 client=\"\"", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber gone topic=weather 127.0.0.1:49672 client=\"\"", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 GET /topics/grades/stream from 127.0.0.1:49681", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 Subscriber added topic=grades 127.0.0.1:49681 client=\"\" account=\"alice\" resume=after id 2, 2 missed messages", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 Delivered id=3 topic=grades to 127.0.0.1:49681: ok", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 Delivered id=4 topic=grades to 127.0.0.1:49681: ok", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 POST /topics/grades/ack from 127.0.0.1:49682", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 Ack id=3 topic=grades account=alice from 127.0.0.1:49682: ok", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 POST /topics/grades/ack from 127.0.0.1:49682", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "broker", "text": "2026/12/10 13:30:26 Ack id=4 topic=grades account=alice from 127.0.0.1:49682: ok", "kind": "broker", "hold": null}
+{"t": 8.13, "pane": "alice (login again)", "text": "Subscribing to http://127.0.0.1:49647 topic=grades", "kind": "sub", "hold": null}
+{"t": 8.13, "pane": "alice (login again)", "text": "Account \"alice\" on topic=grades: resuming after id 2, 2 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 8.13, "pane": "alice (login again)", "text": "[grades] teacher: live-3", "kind": "sub", "hold": null}
+{"t": 8.13, "pane": "alice (login again)", "text": "[grades] teacher: g-4", "kind": "sub", "hold": null}
+{"t": 8.13, "pane": "cmd", "text": "$ subscribe bad token: grades - sub-nobody-00000", "kind": "line", "hold": null}
+{"t": 8.39, "pane": "broker", "text": "2026/12/10 13:30:27 Subscriber gone topic=grades 127.0.0.1:49681 client=\"\"", "kind": "broker", "hold": null}
+{"t": 8.39, "pane": "broker", "text": "2026/12/10 13:30:27 GET /topics/grades/stream from 127.0.0.1:49683", "kind": "broker", "hold": null}
+{"t": 8.39, "pane": "broker", "text": "2026/12/10 13:30:27 401 subscriber token refused (login refused: unknown account token) topic=grades from 127.0.0.1:49683", "kind": "broker", "hold": null}
+{"t": 8.39, "pane": "bad token", "text": "Subscribing to http://127.0.0.1:49647 topic=grades", "kind": "sub", "hold": null}
+{"t": 8.39, "pane": "bad token", "text": "Login refused: the broker does not know this account token (401).", "kind": "sub", "hold": null}
+{"t": 8.39, "pane": "bad token", "text": "Check the token in subscribers.txt, or make the account with: broker admin subscribers add <name> <topics|*>", "kind": "sub", "hold": null}
+{"t": 8.39, "pane": "cmd", "text": "PASS a refused account token: login refused with the way to fix it, exit code 1", "kind": "pass", "hold": 900}
+{"t": 8.39, "pane": "cmd", "text": "$ broker admin subscribers list", "kind": "line", "hold": null}
+{"t": 8.4, "pane": "cmd", "text": "  ACCOUNT  TOPICS  TOKEN   POSITIONS", "kind": "line", "hold": null}
+{"t": 8.4, "pane": "cmd", "text": "  bob      *       hashed  grades:4  news:2  sports:2  weather:1", "kind": "line", "hold": null}
+{"t": 8.4, "pane": "cmd", "text": "  alice    grades  hashed  grades:4", "kind": "line", "hold": null}
+{"t": 8.4, "pane": "cmd", "text": "PASS subscribers.txt keeps the secrets as PBKDF2 hashes", "kind": "pass", "hold": 900}
+{"t": 8.41, "pane": "broker", "text": "2026/12/10 13:30:27 Broker stopping (signal); every accepted message is already on disk", "kind": "broker", "hold": null}
+{"t": 8.41, "pane": "cmd", "text": "go-http: all checks passed", "kind": "pass", "hold": 1500}
+{"t": 8.41, "pane": "cmd", "text": "CS HTTP broker  -  publishers, * accounts, topic creation, replay", "kind": "section", "hold": 1800}
+{"t": 8.41, "pane": "cmd", "text": "$ broker admin publishers add ana * tok-ana-000001", "kind": "line", "hold": null}
+{"t": 8.53, "pane": "cmd", "text": "  Added publisher ana, topics *", "kind": "line", "hold": null}
+{"t": 8.53, "pane": "cmd", "text": "  Token: tok-ana-000001", "kind": "line", "hold": null}
+{"t": 8.53, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 8.53, "pane": "cmd", "text": "$ broker admin publishers add teacher grades,news,* tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 8.72, "pane": "cmd", "text": "  Added publisher teacher, topics grades,news,*", "kind": "line", "hold": null}
+{"t": 8.72, "pane": "cmd", "text": "  Token: tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 8.72, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 8.72, "pane": "cmd", "text": "$ broker admin subscribers add bob * sub-bob-000001", "kind": "line", "hold": null}
+{"t": 8.84, "pane": "cmd", "text": "  Added account bob, topics *", "kind": "line", "hold": null}
+{"t": 8.84, "pane": "cmd", "text": "  Token: sub-bob-000001", "kind": "line", "hold": null}
+{"t": 8.84, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 8.84, "pane": "cmd", "text": "$ broker admin subscribers add alice grades sub-alice-000001", "kind": "line", "hold": null}
+{"t": 9.02, "pane": "cmd", "text": "  Added account alice, topics grades", "kind": "line", "hold": null}
+{"t": 9.02, "pane": "cmd", "text": "  Token: sub-alice-000001", "kind": "line", "hold": null}
+{"t": 9.02, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 9.02, "pane": "cmd", "text": "$ broker admin publishers list", "kind": "line", "hold": null}
+{"t": 9.08, "pane": "cmd", "text": "  PUBLISHER  TOPICS         TOKEN", "kind": "line", "hold": null}
+{"t": 9.08, "pane": "cmd", "text": "  ana        *              hashed", "kind": "line", "hold": null}
+{"t": 9.08, "pane": "cmd", "text": "  teacher    grades,news,*  hashed", "kind": "line", "hold": null}
+{"t": 9.08, "pane": "cmd", "text": "$ start the CS HTTP broker on port 49684", "kind": "cmd", "hold": null}
+{"t": 9.99, "pane": "cmd", "text": "$ publish grades as teacher: old-1", "kind": "line", "hold": null}
+{"t": 10.26, "pane": "cmd", "text": "  202 Accepted: {\"id\":1,\"topic\":\"grades\",\"sender\":\"teacher\",\"body\":\"old-1\",\"time\":\"2026-12-10T11:30:29.2521606Z\"}", "kind": "line", "hold": null}
+{"t": 10.26, "pane": "cmd", "text": "$ publish grades as teacher: old-2", "kind": "line", "hold": null}
+{"t": 10.37, "pane": "cmd", "text": "  202 Accepted: {\"id\":2,\"topic\":\"grades\",\"sender\":\"teacher\",\"body\":\"old-2\",\"time\":\"2026-12-10T11:30:29.3884993Z\"}", "kind": "line", "hold": null}
+{"t": 10.37, "pane": "cmd", "text": "$ subscribe alice: grades - sub-alice-000001", "kind": "line", "hold": null}
+{"t": 11.28, "pane": "broker", "text": "[13:30:28.161] Tokens file: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-http\\tokens.txt (read on every publish)", "kind": "broker", "hold": null}
+{"t": 11.28, "pane": "broker", "text": "[13:30:28.184] Broker listening on http://127.0.0.1:49684/", "kind": "broker", "hold": null}
+{"t": 11.28, "pane": "broker", "text": "[13:30:29.125] POST /topics/grades/messages from 127.0.0.1:49688", "kind": "broker", "hold": null}
+{"t": 11.28, "pane": "broker", "text": "[13:30:29.131] Tokens file loaded: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-http\\tokens.txt (2 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 11.28, "pane": "broker", "text": "[13:30:29.282] Publish accepted id=1 topic=grades publisher=teacher from 127.0.0.1:49688", "kind": "broker", "hold": null}
+{"t": 11.28, "pane": "broker", "text": "[13:30:29.385] POST /topics/grades/messages from 127.0.0.1:49989", "kind": "broker", "hold": null}
+{"t": 11.28, "pane": "broker", "text": "[13:30:29.394] Publish accepted id=2 topic=grades publisher=teacher from 127.0.0.1:49989", "kind": "broker", "hold": null}
+{"t": 11.28, "pane": "broker", "text": "[13:30:29.484] GET /topics/grades/stream from 127.0.0.1:49990", "kind": "broker", "hold": null}
+{"t": 11.28, "pane": "broker", "text": "[13:30:29.494] Subscribers file loaded: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-http\\subscribers.txt (2 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 11.28, "pane": "broker", "text": "[13:30:29.621] Subscriber added topic=grades 127.0.0.1:49990 client=\"\" account=\"alice\" resume=after id 2, 0 missed messages", "kind": "broker", "hold": null}
+{"t": 11.28, "pane": "alice", "text": "Subscribing to http://127.0.0.1:49684 topic=grades", "kind": "sub", "hold": null}
+{"t": 11.28, "pane": "alice", "text": "Account \"alice\" on topic=grades: resuming after id 2, 0 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 11.28, "pane": "cmd", "text": "$ subscribe bob: * - sub-bob-000001", "kind": "line", "hold": null}
+{"t": 11.59, "pane": "cmd", "text": "PASS bob (*) logs in: he follows every topic and starts from now", "kind": "pass", "hold": 900}
+{"t": 11.59, "pane": "broker", "text": "[13:30:30.392] GET /topics from 127.0.0.1:49991", "kind": "broker", "hold": null}
+{"t": 11.59, "pane": "broker", "text": "[13:30:30.396] 200 GET /topics from 127.0.0.1:49991: 1 topics", "kind": "broker", "hold": null}
+{"t": 11.59, "pane": "broker", "text": "[13:30:30.404] GET /topics/grades/stream from 127.0.0.1:49991", "kind": "broker", "hold": null}
+{"t": 11.59, "pane": "broker", "text": "[13:30:30.471] Subscriber added topic=grades 127.0.0.1:49991 client=\"\" account=\"bob\" resume=after id 2, 0 missed messages", "kind": "broker", "hold": null}
+{"t": 11.59, "pane": "bob", "text": "Following every topic (*) of http://127.0.0.1:49684: new topics are picked up every 2 seconds. Stop with Ctrl+C.", "kind": "sub", "hold": null}
+{"t": 11.59, "pane": "bob", "text": "Subscribing to http://127.0.0.1:49684 topic=grades", "kind": "sub", "hold": null}
+{"t": 11.59, "pane": "bob", "text": "Account \"bob\" on topic=grades: resuming after id 2, 0 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 11.59, "pane": "cmd", "text": "$ publish grades as teacher: live-3", "kind": "line", "hold": null}
+{"t": 11.7, "pane": "cmd", "text": "  202 Accepted: {\"id\":3,\"topic\":\"grades\",\"sender\":\"teacher\",\"body\":\"live-3\",\"time\":\"2026-12-10T11:30:30.7147503Z\"}", "kind": "line", "hold": null}
+{"t": 11.7, "pane": "cmd", "text": "PASS live message on grades reaches bob", "kind": "pass", "hold": 900}
+{"t": 11.7, "pane": "cmd", "text": "$ publish news as teacher: n-1", "kind": "line", "hold": null}
+{"t": 11.81, "pane": "cmd", "text": "  202 Accepted: {\"id\":1,\"topic\":\"news\",\"sender\":\"teacher\",\"body\":\"n-1\",\"time\":\"2026-12-10T11:30:30.8262431Z\"}", "kind": "line", "hold": null}
+{"t": 13.62, "pane": "cmd", "text": "PASS a topic created later (news) is followed live", "kind": "pass", "hold": 900}
+{"t": 13.62, "pane": "cmd", "text": "$ publish sports as ana: sp-1", "kind": "line", "hold": null}
+{"t": 13.8, "pane": "cmd", "text": "  202 Accepted: {\"id\":1,\"topic\":\"sports\",\"sender\":\"ana\",\"body\":\"sp-1\",\"time\":\"2026-12-10T11:30:32.8141162Z\"}", "kind": "line", "hold": null}
+{"t": 15.62, "pane": "cmd", "text": "PASS ana (*) creates sports, and bob follows it live", "kind": "pass", "hold": 900}
+{"t": 15.62, "pane": "broker", "text": "[13:30:30.712] POST /topics/grades/messages from 127.0.0.1:49992", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:30.720] Publish accepted id=3 topic=grades publisher=teacher from 127.0.0.1:49992", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:30.721] Delivered id=3 topic=grades to 127.0.0.1:49991: ok", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:30.721] Subscriber dropped topic=grades 127.0.0.1:49990: write failed: An operation was attempted on a nonexistent network connection.", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:30.721] Subscriber gone topic=grades 127.0.0.1:49990", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:30.723] POST /topics/grades/ack from 127.0.0.1:49993", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:30.737] Ack id=3 topic=grades account=bob from 127.0.0.1:49993: ok", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:30.823] POST /topics/news/messages from 127.0.0.1:49994", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:30.832] Publish accepted id=1 topic=news publisher=teacher from 127.0.0.1:49994", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:32.409] GET /topics from 127.0.0.1:49995", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:32.410] 200 GET /topics from 127.0.0.1:49995: 2 topics", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:32.410] GET /topics/news/stream from 127.0.0.1:49995", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:32.422] Subscriber added topic=news 127.0.0.1:49995 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:32.422] Delivered id=1 topic=news to 127.0.0.1:49995: ok", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:32.422] POST /topics/news/ack from 127.0.0.1:49993", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:32.433] Ack id=1 topic=news account=bob from 127.0.0.1:49993: ok", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:32.743] POST /topics/sports/messages from 127.0.0.1:49996", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:32.814] Topic created topic=sports owner=ana from 127.0.0.1:49996", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:32.819] Publish accepted id=1 topic=sports publisher=ana from 127.0.0.1:49996", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:34.424] GET /topics from 127.0.0.1:49997", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:34.424] 200 GET /topics from 127.0.0.1:49997: 3 topics", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:34.424] GET /topics/sports/stream from 127.0.0.1:49997", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:34.435] Subscriber added topic=sports 127.0.0.1:49997 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:34.436] Delivered id=1 topic=sports to 127.0.0.1:49997: ok", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:34.436] POST /topics/sports/ack from 127.0.0.1:49993", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "broker", "text": "[13:30:34.447] Ack id=1 topic=sports account=bob from 127.0.0.1:49993: ok", "kind": "broker", "hold": null}
+{"t": 15.62, "pane": "bob", "text": "[grades] teacher: live-3", "kind": "sub", "hold": null}
+{"t": 15.62, "pane": "bob", "text": "Subscribing to http://127.0.0.1:49684 topic=news", "kind": "sub", "hold": null}
+{"t": 15.62, "pane": "bob", "text": "Account \"bob\" on topic=news: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 15.62, "pane": "bob", "text": "[news] teacher: n-1", "kind": "sub", "hold": null}
+{"t": 15.62, "pane": "bob", "text": "Subscribing to http://127.0.0.1:49684 topic=sports", "kind": "sub", "hold": null}
+{"t": 15.62, "pane": "bob", "text": "Account \"bob\" on topic=sports: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 15.62, "pane": "bob", "text": "[sports] ana: sp-1", "kind": "sub", "hold": null}
+{"t": 15.62, "pane": "cmd", "text": "$ broker admin topics (owners are kept on disk)", "kind": "line", "hold": null}
+{"t": 15.62, "pane": "cmd", "text": "$ publish sports as teacher: not mine", "kind": "line", "hold": null}
+{"t": 15.72, "pane": "cmd", "text": "  403 Forbidden: ", "kind": "line", "hold": null}
+{"t": 15.72, "pane": "cmd", "text": "$ publish sports as teacher: again", "kind": "line", "hold": null}
+{"t": 15.83, "pane": "cmd", "text": "  403 Forbidden: ", "kind": "line", "hold": null}
+{"t": 15.83, "pane": "cmd", "text": "PASS teacher is refused on ana's sports (403 / PermissionDenied)", "kind": "pass", "hold": 900}
+{"t": 16.23, "pane": "broker", "text": "[13:30:34.739] POST /topics/sports/messages from 127.0.0.1:49998", "kind": "broker", "hold": null}
+{"t": 16.23, "pane": "broker", "text": "[13:30:34.740] Publish forbidden 127.0.0.1:49998 topic=sports publisher=teacher", "kind": "broker", "hold": null}
+{"t": 16.23, "pane": "broker", "text": "[13:30:34.845] POST /topics/sports/messages from 127.0.0.1:49999", "kind": "broker", "hold": null}
+{"t": 16.23, "pane": "broker", "text": "[13:30:34.847] Publish forbidden 127.0.0.1:49999 topic=sports publisher=teacher", "kind": "broker", "hold": null}
+{"t": 16.23, "pane": "cmd", "text": "$ publish grades as teacher: g-4", "kind": "line", "hold": null}
+{"t": 16.35, "pane": "cmd", "text": "  202 Accepted: {\"id\":4,\"topic\":\"grades\",\"sender\":\"teacher\",\"body\":\"g-4\",\"time\":\"2026-12-10T11:30:35.3650186Z\"}", "kind": "line", "hold": null}
+{"t": 16.35, "pane": "cmd", "text": "$ publish news as teacher: n-2", "kind": "line", "hold": null}
+{"t": 16.47, "pane": "cmd", "text": "  202 Accepted: {\"id\":2,\"topic\":\"news\",\"sender\":\"teacher\",\"body\":\"n-2\",\"time\":\"2026-12-10T11:30:35.4789486Z\"}", "kind": "line", "hold": null}
+{"t": 16.47, "pane": "cmd", "text": "$ publish sports as ana: sp-2", "kind": "line", "hold": null}
+{"t": 16.58, "pane": "cmd", "text": "  202 Accepted: {\"id\":2,\"topic\":\"sports\",\"sender\":\"ana\",\"body\":\"sp-2\",\"time\":\"2026-12-10T11:30:35.5928959Z\"}", "kind": "line", "hold": null}
+{"t": 16.58, "pane": "cmd", "text": "$ publish weather as teacher: w-1", "kind": "line", "hold": null}
+{"t": 16.7, "pane": "cmd", "text": "  202 Accepted: {\"id\":1,\"topic\":\"weather\",\"sender\":\"teacher\",\"body\":\"w-1\",\"time\":\"2026-12-10T11:30:35.7167443Z\"}", "kind": "line", "hold": null}
+{"t": 16.7, "pane": "cmd", "text": "$ subscribe bob (login again): * - sub-bob-000001", "kind": "line", "hold": null}
+{"t": 17.01, "pane": "cmd", "text": "PASS bob logs in again and gets every missed message on every topic, in order", "kind": "pass", "hold": 900}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.362] POST /topics/grades/messages from 127.0.0.1:50160", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.371] Publish accepted id=4 topic=grades publisher=teacher from 127.0.0.1:50160", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.371] Subscriber dropped topic=grades 127.0.0.1:49991: write failed: An operation was attempted on a nonexistent network connection.", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.371] Subscriber gone topic=grades 127.0.0.1:49991", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.476] POST /topics/news/messages from 127.0.0.1:50161", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.484] Subscriber dropped topic=news 127.0.0.1:49995: write failed: An operation was attempted on a nonexistent network connection.", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.484] Publish accepted id=2 topic=news publisher=teacher from 127.0.0.1:50161", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.484] Subscriber gone topic=news 127.0.0.1:49995", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.590] POST /topics/sports/messages from 127.0.0.1:50268", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.598] Publish accepted id=2 topic=sports publisher=ana from 127.0.0.1:50268", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.598] Subscriber dropped topic=sports 127.0.0.1:49997: write failed: An operation was attempted on a nonexistent network connection.", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.598] Subscriber gone topic=sports 127.0.0.1:49997", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.703] POST /topics/weather/messages from 127.0.0.1:50269", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.716] Topic created topic=weather owner=teacher from 127.0.0.1:50269", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.722] Publish accepted id=1 topic=weather publisher=teacher from 127.0.0.1:50269", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.810] GET /topics from 127.0.0.1:50270", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.810] 200 GET /topics from 127.0.0.1:50270: 4 topics", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.820] GET /topics/weather/stream from 127.0.0.1:50270", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.824] GET /topics/sports/stream from 127.0.0.1:50273", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.824] GET /topics/grades/stream from 127.0.0.1:50272", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.825] GET /topics/news/stream from 127.0.0.1:50271", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.833] Subscriber added topic=weather 127.0.0.1:50270 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.833] Delivered id=1 topic=weather to 127.0.0.1:50270: ok", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.835] Subscriber added topic=grades 127.0.0.1:50272 client=\"\" account=\"bob\" resume=after id 3, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.835] Delivered id=4 topic=grades to 127.0.0.1:50272: ok", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.836] Subscriber added topic=sports 127.0.0.1:50273 client=\"\" account=\"bob\" resume=after id 1, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.836] Delivered id=2 topic=sports to 127.0.0.1:50273: ok", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.838] Subscriber added topic=news 127.0.0.1:50271 client=\"\" account=\"bob\" resume=after id 1, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.838] Delivered id=2 topic=news to 127.0.0.1:50271: ok", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.843] POST /topics/sports/ack from 127.0.0.1:50275", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.843] POST /topics/grades/ack from 127.0.0.1:50276", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.843] POST /topics/news/ack from 127.0.0.1:50274", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.844] POST /topics/weather/ack from 127.0.0.1:50277", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.854] Ack id=2 topic=sports account=bob from 127.0.0.1:50275: ok", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.863] Ack id=4 topic=grades account=bob from 127.0.0.1:50276: ok", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.871] Ack id=1 topic=weather account=bob from 127.0.0.1:50277: ok", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "broker", "text": "[13:30:35.880] Ack id=2 topic=news account=bob from 127.0.0.1:50274: ok", "kind": "broker", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "Following every topic (*) of http://127.0.0.1:49684: new topics are picked up every 2 seconds. Stop with Ctrl+C.", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:49684 topic=news", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:49684 topic=sports", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:49684 topic=grades", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:49684 topic=weather", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "Account \"bob\" on topic=news: resuming after id 1, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "Account \"bob\" on topic=weather: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "Account \"bob\" on topic=sports: resuming after id 1, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "Account \"bob\" on topic=grades: resuming after id 3, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "[sports] ana: sp-2", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "[weather] teacher: w-1", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "[grades] teacher: g-4", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "bob (login again)", "text": "[news] teacher: n-2", "kind": "sub", "hold": null}
+{"t": 17.02, "pane": "cmd", "text": "bob's position file: {\"grades\": 4, \"news\": 2, \"sports\": 2, \"weather\": 1}", "kind": "line", "hold": null}
+{"t": 17.02, "pane": "cmd", "text": "PASS the positions moved to the newest id of every topic", "kind": "pass", "hold": 900}
+{"t": 17.42, "pane": "cmd", "text": "$ subscribe alice (login again): grades - sub-alice-000001", "kind": "line", "hold": null}
+{"t": 17.73, "pane": "cmd", "text": "PASS alice gets exactly the grades messages she missed (live-3, g-4), in order", "kind": "pass", "hold": 900}
+{"t": 17.73, "pane": "broker", "text": "[13:30:36.536] GET /topics/grades/stream from 127.0.0.1:50280", "kind": "broker", "hold": null}
+{"t": 17.73, "pane": "broker", "text": "[13:30:36.539] Subscriber added topic=grades 127.0.0.1:50280 client=\"\" account=\"alice\" resume=after id 2, 2 missed messages", "kind": "broker", "hold": null}
+{"t": 17.73, "pane": "broker", "text": "[13:30:36.539] Delivered id=3 topic=grades to 127.0.0.1:50280: ok", "kind": "broker", "hold": null}
+{"t": 17.73, "pane": "broker", "text": "[13:30:36.539] Delivered id=4 topic=grades to 127.0.0.1:50280: ok", "kind": "broker", "hold": null}
+{"t": 17.73, "pane": "broker", "text": "[13:30:36.553] POST /topics/grades/ack from 127.0.0.1:50281", "kind": "broker", "hold": null}
+{"t": 17.73, "pane": "broker", "text": "[13:30:36.565] Ack id=3 topic=grades account=alice from 127.0.0.1:50281: ok", "kind": "broker", "hold": null}
+{"t": 17.73, "pane": "broker", "text": "[13:30:36.567] POST /topics/grades/ack from 127.0.0.1:50281", "kind": "broker", "hold": null}
+{"t": 17.73, "pane": "broker", "text": "[13:30:36.577] Ack id=4 topic=grades account=alice from 127.0.0.1:50281: ok", "kind": "broker", "hold": null}
+{"t": 17.73, "pane": "alice (login again)", "text": "Subscribing to http://127.0.0.1:49684 topic=grades", "kind": "sub", "hold": null}
+{"t": 17.73, "pane": "alice (login again)", "text": "Account \"alice\" on topic=grades: resuming after id 2, 2 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 17.73, "pane": "alice (login again)", "text": "[grades] teacher: live-3", "kind": "sub", "hold": null}
+{"t": 17.73, "pane": "alice (login again)", "text": "[grades] teacher: g-4", "kind": "sub", "hold": null}
+{"t": 17.73, "pane": "cmd", "text": "$ subscribe bad token: grades - sub-nobody-00000", "kind": "line", "hold": null}
+{"t": 17.99, "pane": "broker", "text": "[13:30:36.844] GET /topics/grades/stream from 127.0.0.1:50382", "kind": "broker", "hold": null}
+{"t": 17.99, "pane": "broker", "text": "[13:30:36.959] 401 subscriber token missing, unknown or unusable topic=grades from 127.0.0.1:50382", "kind": "broker", "hold": null}
+{"t": 17.99, "pane": "bad token", "text": "Subscribing to http://127.0.0.1:49684 topic=grades", "kind": "sub", "hold": null}
+{"t": 17.99, "pane": "bad token", "text": "Login refused: the broker does not know this account token (401).", "kind": "sub", "hold": null}
+{"t": 17.99, "pane": "bad token", "text": "Check the token in subscribers.txt, or make the account with: broker admin subscribers add <name> <topics|*>", "kind": "sub", "hold": null}
+{"t": 17.99, "pane": "cmd", "text": "PASS a refused account token: login refused with the way to fix it, exit code 1", "kind": "pass", "hold": 900}
+{"t": 17.99, "pane": "cmd", "text": "$ broker admin subscribers list", "kind": "line", "hold": null}
+{"t": 18.09, "pane": "cmd", "text": "  ACCOUNT  TOPICS  TOKEN   POSITIONS", "kind": "line", "hold": null}
+{"t": 18.09, "pane": "cmd", "text": "  bob      *       hashed  grades:4  news:2  sports:2  weather:1", "kind": "line", "hold": null}
+{"t": 18.09, "pane": "cmd", "text": "  alice    grades  hashed  grades:4", "kind": "line", "hold": null}
+{"t": 18.09, "pane": "cmd", "text": "PASS subscribers.txt keeps the secrets as PBKDF2 hashes", "kind": "pass", "hold": 900}
+{"t": 18.1, "pane": "broker", "text": "[13:30:37.119] Broker stopping (Ctrl+C); every accepted message is already on disk", "kind": "broker", "hold": null}
+{"t": 18.1, "pane": "cmd", "text": "cs-http: all checks passed", "kind": "pass", "hold": 1500}
+{"t": 18.1, "pane": "cmd", "text": "GO GRPC broker  -  publishers, * accounts, topic creation, replay", "kind": "section", "hold": 1800}
+{"t": 18.1, "pane": "cmd", "text": "$ broker admin publishers add ana * tok-ana-000001", "kind": "line", "hold": null}
+{"t": 18.2, "pane": "cmd", "text": "  Added publisher ana, topics *", "kind": "line", "hold": null}
+{"t": 18.2, "pane": "cmd", "text": "  Token: tok-ana-000001", "kind": "line", "hold": null}
+{"t": 18.2, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 18.2, "pane": "cmd", "text": "$ broker admin publishers add teacher grades,news,* tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 18.36, "pane": "cmd", "text": "  Added publisher teacher, topics grades,news,*", "kind": "line", "hold": null}
+{"t": 18.36, "pane": "cmd", "text": "  Token: tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 18.36, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 18.36, "pane": "cmd", "text": "$ broker admin subscribers add bob * sub-bob-000001", "kind": "line", "hold": null}
+{"t": 18.46, "pane": "cmd", "text": "  Added account bob, topics *", "kind": "line", "hold": null}
+{"t": 18.46, "pane": "cmd", "text": "  Token: sub-bob-000001", "kind": "line", "hold": null}
+{"t": 18.46, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 18.46, "pane": "cmd", "text": "$ broker admin subscribers add alice grades sub-alice-000001", "kind": "line", "hold": null}
+{"t": 18.62, "pane": "cmd", "text": "  Added account alice, topics grades", "kind": "line", "hold": null}
+{"t": 18.62, "pane": "cmd", "text": "  Token: sub-alice-000001", "kind": "line", "hold": null}
+{"t": 18.62, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 18.62, "pane": "cmd", "text": "$ broker admin publishers list", "kind": "line", "hold": null}
+{"t": 18.64, "pane": "cmd", "text": "  PUBLISHER  TOPICS         TOKEN", "kind": "line", "hold": null}
+{"t": 18.64, "pane": "cmd", "text": "  ana        *              hashed", "kind": "line", "hold": null}
+{"t": 18.64, "pane": "cmd", "text": "  teacher    grades,news,*  hashed", "kind": "line", "hold": null}
+{"t": 18.64, "pane": "cmd", "text": "$ start the GO GRPC broker on port 50383", "kind": "cmd", "hold": null}
+{"t": 19.55, "pane": "cmd", "text": "$ publish grades as teacher: old-1", "kind": "line", "hold": null}
+{"t": 19.74, "pane": "cmd", "text": "  Published id=1", "kind": "line", "hold": null}
+{"t": 19.74, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 19.74, "pane": "cmd", "text": "$ publish grades as teacher: old-2", "kind": "line", "hold": null}
+{"t": 19.76, "pane": "cmd", "text": "  Published id=2", "kind": "line", "hold": null}
+{"t": 19.76, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 19.76, "pane": "cmd", "text": "$ subscribe alice: grades - sub-alice-000001", "kind": "line", "hold": null}
+{"t": 20.67, "pane": "broker", "text": "2026/12/10 13:30:37 Tokens file: C:\\Users\\DINUSA~1\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\go-grpc\\tokens.txt (read on every publish)", "kind": "broker", "hold": null}
+{"t": 20.67, "pane": "broker", "text": "2026/12/10 13:30:37 gRPC broker listening on 127.0.0.1:50383", "kind": "broker", "hold": null}
+{"t": 20.67, "pane": "broker", "text": "2026/12/10 13:30:38 Tokens file loaded: C:\\Users\\DINUSA~1\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\go-grpc\\tokens.txt (2 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 20.67, "pane": "broker", "text": "2026/12/10 13:30:38 Publish id=1 topic=grades publisher=teacher from 127.0.0.1:50386: ok", "kind": "broker", "hold": null}
+{"t": 20.67, "pane": "broker", "text": "2026/12/10 13:30:38 Publish id=2 topic=grades publisher=teacher from 127.0.0.1:50387: ok", "kind": "broker", "hold": null}
+{"t": 20.67, "pane": "broker", "text": "2026/12/10 13:30:38 Subscribers file loaded: C:\\Users\\DINUSA~1\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\go-grpc\\subscribers.txt (2 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 20.67, "pane": "broker", "text": "2026/12/10 13:30:38 Subscriber added topic=grades 127.0.0.1:50390 client=\"\" account=\"alice\" resume=after id 2, 0 missed messages", "kind": "broker", "hold": null}
+{"t": 20.67, "pane": "alice", "text": "Subscribing to 127.0.0.1:50383 topic=grades", "kind": "sub", "hold": null}
+{"t": 20.67, "pane": "alice", "text": "Account \"alice\" on topic=grades: resuming after id 2, 0 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 20.67, "pane": "cmd", "text": "$ subscribe bob: * - sub-bob-000001", "kind": "line", "hold": null}
+{"t": 20.98, "pane": "cmd", "text": "PASS bob (*) logs in: he follows every topic and starts from now", "kind": "pass", "hold": 900}
+{"t": 20.98, "pane": "broker", "text": "2026/12/10 13:30:39 Subscriber gone topic=grades 127.0.0.1:50390 client=\"\"", "kind": "broker", "hold": null}
+{"t": 20.98, "pane": "broker", "text": "2026/12/10 13:30:39 ListTopics from 127.0.0.1:50391: 1 topics", "kind": "broker", "hold": null}
+{"t": 20.98, "pane": "broker", "text": "2026/12/10 13:30:39 Subscriber added topic=grades 127.0.0.1:50391 client=\"\" account=\"bob\" resume=after id 2, 0 missed messages", "kind": "broker", "hold": null}
+{"t": 20.98, "pane": "bob", "text": "Following every topic (*) of 127.0.0.1:50383: new topics are picked up every 2 seconds. Stop with Ctrl+C.", "kind": "sub", "hold": null}
+{"t": 20.98, "pane": "bob", "text": "Subscribing to 127.0.0.1:50383 topic=grades", "kind": "sub", "hold": null}
+{"t": 20.98, "pane": "bob", "text": "Account \"bob\" on topic=grades: resuming after id 2, 0 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 20.98, "pane": "cmd", "text": "$ publish grades as teacher: live-3", "kind": "line", "hold": null}
+{"t": 21.0, "pane": "cmd", "text": "  Published id=3", "kind": "line", "hold": null}
+{"t": 21.0, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 21.0, "pane": "cmd", "text": "PASS live message on grades reaches bob", "kind": "pass", "hold": 900}
+{"t": 21.0, "pane": "cmd", "text": "$ publish news as teacher: n-1", "kind": "line", "hold": null}
+{"t": 21.02, "pane": "cmd", "text": "  Published id=1", "kind": "line", "hold": null}
+{"t": 21.02, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 22.83, "pane": "cmd", "text": "PASS a topic created later (news) is followed live", "kind": "pass", "hold": 900}
+{"t": 22.83, "pane": "cmd", "text": "$ publish sports as ana: sp-1", "kind": "line", "hold": null}
+{"t": 22.94, "pane": "cmd", "text": "  Published id=1", "kind": "line", "hold": null}
+{"t": 22.94, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 24.75, "pane": "cmd", "text": "PASS ana (*) creates sports, and bob follows it live", "kind": "pass", "hold": 900}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:40 Publish id=3 topic=grades publisher=teacher from 127.0.0.1:50393: ok", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:40 Delivered id=3 topic=grades to 127.0.0.1:50391: ok", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:40 Ack id=3 topic=grades account=bob from 127.0.0.1:50391: ok", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:40 Publish id=1 topic=news publisher=teacher from 127.0.0.1:50395: ok", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:41 ListTopics from 127.0.0.1:50391: 2 topics", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:41 Subscriber added topic=news 127.0.0.1:50391 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:41 Delivered id=1 topic=news to 127.0.0.1:50391: ok", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:41 Ack id=1 topic=news account=bob from 127.0.0.1:50391: ok", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:41 Topic created topic=sports owner=ana from 127.0.0.1:50396", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:41 Publish id=1 topic=sports publisher=ana from 127.0.0.1:50396: ok", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:43 ListTopics from 127.0.0.1:50391: 3 topics", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:43 Subscriber added topic=sports 127.0.0.1:50391 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:43 Delivered id=1 topic=sports to 127.0.0.1:50391: ok", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "broker", "text": "2026/12/10 13:30:43 Ack id=1 topic=sports account=bob from 127.0.0.1:50391: ok", "kind": "broker", "hold": null}
+{"t": 24.75, "pane": "bob", "text": "[grades] teacher: live-3", "kind": "sub", "hold": null}
+{"t": 24.75, "pane": "bob", "text": "Subscribing to 127.0.0.1:50383 topic=news", "kind": "sub", "hold": null}
+{"t": 24.75, "pane": "bob", "text": "Account \"bob\" on topic=news: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 24.75, "pane": "bob", "text": "[news] teacher: n-1", "kind": "sub", "hold": null}
+{"t": 24.75, "pane": "bob", "text": "Subscribing to 127.0.0.1:50383 topic=sports", "kind": "sub", "hold": null}
+{"t": 24.75, "pane": "bob", "text": "Account \"bob\" on topic=sports: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 24.75, "pane": "bob", "text": "[sports] ana: sp-1", "kind": "sub", "hold": null}
+{"t": 24.75, "pane": "cmd", "text": "$ broker admin topics (owners are kept on disk)", "kind": "line", "hold": null}
+{"t": 24.75, "pane": "cmd", "text": "$ publish sports as teacher: not mine", "kind": "line", "hold": null}
+{"t": 24.76, "pane": "cmd", "text": "  RPC error: rpc error: code = PermissionDenied desc = topic not allowed", "kind": "line", "hold": null}
+{"t": 24.76, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 24.76, "pane": "cmd", "text": "$ publish sports as teacher: again", "kind": "line", "hold": null}
+{"t": 24.78, "pane": "cmd", "text": "  RPC error: rpc error: code = PermissionDenied desc = topic not allowed", "kind": "line", "hold": null}
+{"t": 24.78, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 24.78, "pane": "cmd", "text": "PASS teacher is refused on ana's sports (403 / PermissionDenied)", "kind": "pass", "hold": 900}
+{"t": 25.18, "pane": "broker", "text": "2026/12/10 13:30:43 Publish rejected topic=sports from 127.0.0.1:50397: rpc error: code = PermissionDenied desc = topic not allowed", "kind": "broker", "hold": null}
+{"t": 25.18, "pane": "broker", "text": "2026/12/10 13:30:43 Publish rejected topic=sports from 127.0.0.1:50398: rpc error: code = PermissionDenied desc = topic not allowed", "kind": "broker", "hold": null}
+{"t": 25.18, "pane": "broker", "text": "2026/12/10 13:30:44 Subscriber gone topic=sports 127.0.0.1:50391 client=\"\"", "kind": "broker", "hold": null}
+{"t": 25.18, "pane": "broker", "text": "2026/12/10 13:30:44 Subscriber gone topic=grades 127.0.0.1:50391 client=\"\"", "kind": "broker", "hold": null}
+{"t": 25.18, "pane": "broker", "text": "2026/12/10 13:30:44 Subscriber gone topic=news 127.0.0.1:50391 client=\"\"", "kind": "broker", "hold": null}
+{"t": 25.18, "pane": "cmd", "text": "$ publish grades as teacher: g-4", "kind": "line", "hold": null}
+{"t": 25.2, "pane": "cmd", "text": "  Published id=4", "kind": "line", "hold": null}
+{"t": 25.2, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 25.2, "pane": "cmd", "text": "$ publish news as teacher: n-2", "kind": "line", "hold": null}
+{"t": 25.22, "pane": "cmd", "text": "  Published id=2", "kind": "line", "hold": null}
+{"t": 25.22, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 25.22, "pane": "cmd", "text": "$ publish sports as ana: sp-2", "kind": "line", "hold": null}
+{"t": 25.24, "pane": "cmd", "text": "  Published id=2", "kind": "line", "hold": null}
+{"t": 25.24, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 25.24, "pane": "cmd", "text": "$ publish weather as teacher: w-1", "kind": "line", "hold": null}
+{"t": 25.27, "pane": "cmd", "text": "  Published id=1", "kind": "line", "hold": null}
+{"t": 25.27, "pane": "cmd", "text": "  warning: GOCOVERDIR not set, no coverage data emitted", "kind": "line", "hold": null}
+{"t": 25.27, "pane": "cmd", "text": "$ subscribe bob (login again): * - sub-bob-000001", "kind": "line", "hold": null}
+{"t": 25.58, "pane": "cmd", "text": "PASS bob logs in again and gets every missed message on every topic, in order", "kind": "pass", "hold": 900}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Publish id=4 topic=grades publisher=teacher from 127.0.0.1:50399: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Publish id=2 topic=news publisher=teacher from 127.0.0.1:50400: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Publish id=2 topic=sports publisher=ana from 127.0.0.1:50401: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Topic created topic=weather owner=teacher from 127.0.0.1:50402", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Publish id=1 topic=weather publisher=teacher from 127.0.0.1:50402: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 ListTopics from 127.0.0.1:50403: 4 topics", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Subscriber added topic=news 127.0.0.1:50403 client=\"\" account=\"bob\" resume=after id 1, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Delivered id=2 topic=news to 127.0.0.1:50403: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Subscriber added topic=weather 127.0.0.1:50403 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Delivered id=1 topic=weather to 127.0.0.1:50403: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Subscriber added topic=sports 127.0.0.1:50403 client=\"\" account=\"bob\" resume=after id 1, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Delivered id=2 topic=sports to 127.0.0.1:50403: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Subscriber added topic=grades 127.0.0.1:50403 client=\"\" account=\"bob\" resume=after id 3, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Delivered id=4 topic=grades to 127.0.0.1:50403: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Ack id=2 topic=news account=bob from 127.0.0.1:50403: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Ack id=1 topic=weather account=bob from 127.0.0.1:50403: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Ack id=2 topic=sports account=bob from 127.0.0.1:50403: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "broker", "text": "2026/12/10 13:30:44 Ack id=4 topic=grades account=bob from 127.0.0.1:50403: ok", "kind": "broker", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "Following every topic (*) of 127.0.0.1:50383: new topics are picked up every 2 seconds. Stop with Ctrl+C.", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "Subscribing to 127.0.0.1:50383 topic=sports", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "Subscribing to 127.0.0.1:50383 topic=grades", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "Subscribing to 127.0.0.1:50383 topic=weather", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "Subscribing to 127.0.0.1:50383 topic=news", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "Account \"bob\" on topic=news: resuming after id 1, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "[news] teacher: n-2", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "Account \"bob\" on topic=weather: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "[weather] teacher: w-1", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "Account \"bob\" on topic=grades: resuming after id 3, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "[grades] teacher: g-4", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "Account \"bob\" on topic=sports: resuming after id 1, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "bob (login again)", "text": "[sports] ana: sp-2", "kind": "sub", "hold": null}
+{"t": 25.58, "pane": "cmd", "text": "bob's position file: {\"grades\": 4, \"news\": 2, \"sports\": 2, \"weather\": 1}", "kind": "line", "hold": null}
+{"t": 25.58, "pane": "cmd", "text": "PASS the positions moved to the newest id of every topic", "kind": "pass", "hold": 900}
+{"t": 25.98, "pane": "cmd", "text": "$ subscribe alice (login again): grades - sub-alice-000001", "kind": "line", "hold": null}
+{"t": 26.29, "pane": "cmd", "text": "PASS alice gets exactly the grades messages she missed (live-3, g-4), in order", "kind": "pass", "hold": 900}
+{"t": 26.29, "pane": "broker", "text": "2026/12/10 13:30:45 Subscriber gone topic=news 127.0.0.1:50403 client=\"\"", "kind": "broker", "hold": null}
+{"t": 26.29, "pane": "broker", "text": "2026/12/10 13:30:45 Subscriber gone topic=sports 127.0.0.1:50403 client=\"\"", "kind": "broker", "hold": null}
+{"t": 26.29, "pane": "broker", "text": "2026/12/10 13:30:45 Subscriber gone topic=grades 127.0.0.1:50403 client=\"\"", "kind": "broker", "hold": null}
+{"t": 26.29, "pane": "broker", "text": "2026/12/10 13:30:45 Subscriber gone topic=weather 127.0.0.1:50403 client=\"\"", "kind": "broker", "hold": null}
+{"t": 26.29, "pane": "broker", "text": "2026/12/10 13:30:45 Subscriber added topic=grades 127.0.0.1:50404 client=\"\" account=\"alice\" resume=after id 2, 2 missed messages", "kind": "broker", "hold": null}
+{"t": 26.29, "pane": "broker", "text": "2026/12/10 13:30:45 Delivered id=3 topic=grades to 127.0.0.1:50404: ok", "kind": "broker", "hold": null}
+{"t": 26.29, "pane": "broker", "text": "2026/12/10 13:30:45 Delivered id=4 topic=grades to 127.0.0.1:50404: ok", "kind": "broker", "hold": null}
+{"t": 26.29, "pane": "broker", "text": "2026/12/10 13:30:45 Ack id=3 topic=grades account=alice from 127.0.0.1:50404: ok", "kind": "broker", "hold": null}
+{"t": 26.29, "pane": "broker", "text": "2026/12/10 13:30:45 Ack id=4 topic=grades account=alice from 127.0.0.1:50404: ok", "kind": "broker", "hold": null}
+{"t": 26.29, "pane": "alice (login again)", "text": "Subscribing to 127.0.0.1:50383 topic=grades", "kind": "sub", "hold": null}
+{"t": 26.29, "pane": "alice (login again)", "text": "Account \"alice\" on topic=grades: resuming after id 2, 2 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 26.29, "pane": "alice (login again)", "text": "[grades] teacher: live-3", "kind": "sub", "hold": null}
+{"t": 26.29, "pane": "alice (login again)", "text": "[grades] teacher: g-4", "kind": "sub", "hold": null}
+{"t": 26.29, "pane": "cmd", "text": "$ subscribe bad token: grades - sub-nobody-00000", "kind": "line", "hold": null}
+{"t": 26.55, "pane": "broker", "text": "2026/12/10 13:30:45 Subscriber gone topic=grades 127.0.0.1:50404 client=\"\"", "kind": "broker", "hold": null}
+{"t": 26.55, "pane": "broker", "text": "2026/12/10 13:30:45 Subscribe rejected topic=grades from 127.0.0.1:50405: rpc error: code = Unauthenticated desc = login refused: unknown account token", "kind": "broker", "hold": null}
+{"t": 26.55, "pane": "bad token", "text": "Subscribing to 127.0.0.1:50383 topic=grades", "kind": "sub", "hold": null}
+{"t": 26.55, "pane": "bad token", "text": "Login refused: the broker does not know this account token (Unauthenticated).", "kind": "sub", "hold": null}
+{"t": 26.55, "pane": "bad token", "text": "Check the token in subscribers.txt, or make the account with: broker admin subscribers add <name> <topics|*>", "kind": "sub", "hold": null}
+{"t": 26.55, "pane": "cmd", "text": "PASS a refused account token: login refused with the way to fix it, exit code 1", "kind": "pass", "hold": 900}
+{"t": 26.55, "pane": "cmd", "text": "$ broker admin subscribers list", "kind": "line", "hold": null}
+{"t": 26.57, "pane": "cmd", "text": "  ACCOUNT  TOPICS  TOKEN   POSITIONS", "kind": "line", "hold": null}
+{"t": 26.57, "pane": "cmd", "text": "  bob      *       hashed  grades:4  news:2  sports:2  weather:1", "kind": "line", "hold": null}
+{"t": 26.57, "pane": "cmd", "text": "  alice    grades  hashed  grades:4", "kind": "line", "hold": null}
+{"t": 26.57, "pane": "cmd", "text": "PASS subscribers.txt keeps the secrets as PBKDF2 hashes", "kind": "pass", "hold": 900}
+{"t": 26.57, "pane": "broker", "text": "2026/12/10 13:30:45 Broker stopping (signal); every accepted message is already on disk", "kind": "broker", "hold": null}
+{"t": 26.57, "pane": "cmd", "text": "go-grpc: all checks passed", "kind": "pass", "hold": 1500}
+{"t": 26.58, "pane": "cmd", "text": "CS GRPC broker  -  publishers, * accounts, topic creation, replay", "kind": "section", "hold": 1800}
+{"t": 26.58, "pane": "cmd", "text": "$ broker admin publishers add ana * tok-ana-000001", "kind": "line", "hold": null}
+{"t": 26.71, "pane": "cmd", "text": "  Added publisher ana, topics *", "kind": "line", "hold": null}
+{"t": 26.71, "pane": "cmd", "text": "  Token: tok-ana-000001", "kind": "line", "hold": null}
+{"t": 26.71, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 26.71, "pane": "cmd", "text": "$ broker admin publishers add teacher grades,news,* tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 26.9, "pane": "cmd", "text": "  Added publisher teacher, topics grades,news,*", "kind": "line", "hold": null}
+{"t": 26.9, "pane": "cmd", "text": "  Token: tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 26.9, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 26.9, "pane": "cmd", "text": "$ broker admin subscribers add bob * sub-bob-000001", "kind": "line", "hold": null}
+{"t": 27.03, "pane": "cmd", "text": "  Added account bob, topics *", "kind": "line", "hold": null}
+{"t": 27.03, "pane": "cmd", "text": "  Token: sub-bob-000001", "kind": "line", "hold": null}
+{"t": 27.03, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 27.03, "pane": "cmd", "text": "$ broker admin subscribers add alice grades sub-alice-000001", "kind": "line", "hold": null}
+{"t": 27.22, "pane": "cmd", "text": "  Added account alice, topics grades", "kind": "line", "hold": null}
+{"t": 27.22, "pane": "cmd", "text": "  Token: sub-alice-000001", "kind": "line", "hold": null}
+{"t": 27.22, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 27.22, "pane": "cmd", "text": "$ broker admin publishers list", "kind": "line", "hold": null}
+{"t": 27.28, "pane": "cmd", "text": "  PUBLISHER  TOPICS         TOKEN", "kind": "line", "hold": null}
+{"t": 27.28, "pane": "cmd", "text": "  ana        *              hashed", "kind": "line", "hold": null}
+{"t": 27.28, "pane": "cmd", "text": "  teacher    grades,news,*  hashed", "kind": "line", "hold": null}
+{"t": 27.28, "pane": "cmd", "text": "$ start the CS GRPC broker on port 50406", "kind": "cmd", "hold": null}
+{"t": 28.23, "pane": "cmd", "text": "$ publish grades as teacher: old-1", "kind": "line", "hold": null}
+{"t": 28.57, "pane": "cmd", "text": "  Published id=1", "kind": "line", "hold": null}
+{"t": 28.57, "pane": "cmd", "text": "$ publish grades as teacher: old-2", "kind": "line", "hold": null}
+{"t": 28.74, "pane": "cmd", "text": "  Published id=2", "kind": "line", "hold": null}
+{"t": 28.74, "pane": "cmd", "text": "$ subscribe alice: grades - sub-alice-000001", "kind": "line", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:26:08.119] Tokens file: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-grpc\\tokens.txt (read on every publish)", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:26:08.129] DeliveryLoop started", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[14]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Now listening on: http://[::]:49537", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Application started. Press Ctrl+C to shut down.", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Hosting environment: Production", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Content root path: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-grpc", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:26:08.151] gRPC broker listening on port 49537", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:23.489] Tokens file: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-grpc\\tokens.txt (read on every publish)", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:23.499] DeliveryLoop started", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[14]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Now listening on: http://[::]:49620", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Application started. Press Ctrl+C to shut down.", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Hosting environment: Production", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Content root path: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-grpc", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:23.521] gRPC broker listening on port 49620", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:24.455] Tokens file loaded: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-grpc\\tokens.txt (2 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:24.593] Publish id=1 topic=grades publisher=teacher from ipv6:[::ffff:127.0.0.1]:49623: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 - application/grpc 182.7294ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:24.768] Publish id=2 topic=grades publisher=teacher from ipv6:[::ffff:127.0.0.1]:49624: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 - application/grpc 10.1974ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:24.935] Subscribers file loaded: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-grpc\\subscribers.txt (2 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:25.062] Subscriber added topic=grades ipv6:[::ffff:127.0.0.1]:49625 client=\"\" account=\"alice\" resume=after id 2, 0 missed messages", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:25.702] Subscriber gone topic=grades ipv6:[::ffff:127.0.0.1]:49625", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - 200 - application/grpc 773.8382ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/ListTopics - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:25.834] ListTopics from ipv6:[::ffff:127.0.0.1]:49626: 1 topics", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/ListTopics - 200 - application/grpc 3.8403ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:25.929] Subscriber added topic=grades ipv6:[::ffff:127.0.0.1]:49626 client=\"\" account=\"bob\" resume=after id 2, 0 missed messages", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:26.148] Publish id=3 topic=grades publisher=teacher from ipv6:[::ffff:127.0.0.1]:49627: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 - application/grpc 9.2155ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:26.150] Delivered id=3 topic=grades to ipv6:[::ffff:127.0.0.1]:49626: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:26.168] Ack id=3 topic=grades account=bob from ipv6:[::ffff:127.0.0.1]:49626: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - 200 - application/grpc 14.4641ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:26.316] Publish id=1 topic=news publisher=teacher from ipv6:[::ffff:127.0.0.1]:49628: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 - application/grpc 9.2265ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/ListTopics - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:27.862] ListTopics from ipv6:[::ffff:127.0.0.1]:49626: 2 topics", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/ListTopics - 200 - application/grpc 0.2934ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:27.876] Subscriber added topic=news ipv6:[::ffff:127.0.0.1]:49626 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:27.876] Delivered id=1 topic=news to ipv6:[::ffff:127.0.0.1]:49626: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:27.888] Ack id=1 topic=news account=bob from ipv6:[::ffff:127.0.0.1]:49626: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - 200 - application/grpc 10.8702ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:28.350] Topic created topic=sports owner=ana from ipv6:[::ffff:127.0.0.1]:49629", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:28.356] Publish id=1 topic=sports publisher=ana from ipv6:[::ffff:127.0.0.1]:49629: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 - application/grpc 75.8278ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/ListTopics - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:29.873] ListTopics from ipv6:[::ffff:127.0.0.1]:49626: 3 topics", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/ListTopics - 200 - application/grpc 0.2373ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:29.888] Subscriber added topic=sports ipv6:[::ffff:127.0.0.1]:49626 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:29.888] Delivered id=1 topic=sports to ipv6:[::ffff:127.0.0.1]:49626: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:29.899] Ack id=1 topic=sports account=bob from ipv6:[::ffff:127.0.0.1]:49626: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - 200 - application/grpc 10.3724ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:30.327] Publish rejected topic=sports from ipv6:[::ffff:127.0.0.1]:49630: PermissionDenied topic not allowed", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Grpc.AspNetCore.Server.ServerCallHandler[7]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Error status code 'PermissionDenied' with detail 'topic not allowed' raised.", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 0 application/grpc 9.3000ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:30.488] Publish rejected topic=sports from ipv6:[::ffff:127.0.0.1]:49631: PermissionDenied topic not allowed", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Grpc.AspNetCore.Server.ServerCallHandler[7]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Error status code 'PermissionDenied' with detail 'topic not allowed' raised.", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 0 application/grpc 2.0264ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:30.917] Subscriber gone topic=news ipv6:[::ffff:127.0.0.1]:49626", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:30.917] Subscriber gone topic=grades ipv6:[::ffff:127.0.0.1]:49626", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:30.917] Subscriber gone topic=sports ipv6:[::ffff:127.0.0.1]:49626", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - 200 - application/grpc 5054.9329ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - 200 - application/grpc 3054.2263ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - 200 - application/grpc 1043.1703ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.054] Publish id=4 topic=grades publisher=teacher from ipv6:[::ffff:127.0.0.1]:49632: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 - application/grpc 8.9724ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.221] Publish id=2 topic=news publisher=teacher from ipv6:[::ffff:127.0.0.1]:49633: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 - application/grpc 8.8076ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.390] Publish id=2 topic=sports publisher=ana from ipv6:[::ffff:127.0.0.1]:49634: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 - application/grpc 7.8729ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.559] Topic created topic=weather owner=teacher from ipv6:[::ffff:127.0.0.1]:49635", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.564] Publish id=1 topic=weather publisher=teacher from ipv6:[::ffff:127.0.0.1]:49635: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Publish - 200 - application/grpc 19.1049ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/ListTopics - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.720] ListTopics from ipv6:[::ffff:127.0.0.1]:49636: 4 topics", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/ListTopics - 200 - application/grpc 0.1925ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.751] Subscriber added topic=grades ipv6:[::ffff:127.0.0.1]:49636 client=\"\" account=\"bob\" resume=after id 3, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.751] Delivered id=4 topic=grades to ipv6:[::ffff:127.0.0.1]:49636: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.761] Subscriber added topic=weather ipv6:[::ffff:127.0.0.1]:49636 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.761] Delivered id=1 topic=weather to ipv6:[::ffff:127.0.0.1]:49636: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.762] Subscriber added topic=sports ipv6:[::ffff:127.0.0.1]:49636 client=\"\" account=\"bob\" resume=after id 1, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.763] Delivered id=2 topic=sports to ipv6:[::ffff:127.0.0.1]:49636: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.764] Subscriber added topic=news ipv6:[::ffff:127.0.0.1]:49636 client=\"\" account=\"bob\" resume=after id 1, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.764] Delivered id=2 topic=news to ipv6:[::ffff:127.0.0.1]:49636: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.773] Ack id=4 topic=grades account=bob from ipv6:[::ffff:127.0.0.1]:49636: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - 200 - application/grpc 15.5601ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.782] Ack id=1 topic=weather account=bob from ipv6:[::ffff:127.0.0.1]:49636: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - 200 - application/grpc 20.3621ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.791] Ack id=2 topic=sports account=bob from ipv6:[::ffff:127.0.0.1]:49636: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - 200 - application/grpc 27.8688ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:31.799] Ack id=2 topic=news account=bob from ipv6:[::ffff:127.0.0.1]:49636: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - 200 - application/grpc 31.2794ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.299] Subscriber gone topic=grades ipv6:[::ffff:127.0.0.1]:49636", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.299] Subscriber gone topic=sports ipv6:[::ffff:127.0.0.1]:49636", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - 200 - application/grpc 551.9171ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - 200 - application/grpc 551.9586ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.299] Subscriber gone topic=weather ipv6:[::ffff:127.0.0.1]:49636", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - 200 - application/grpc 551.9993ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.299] Subscriber gone topic=news ipv6:[::ffff:127.0.0.1]:49636", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - 200 - application/grpc 551.8336ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.437] Subscriber added topic=grades ipv6:[::ffff:127.0.0.1]:49637 client=\"\" account=\"alice\" resume=after id 2, 2 missed messages", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.438] Delivered id=3 topic=grades to ipv6:[::ffff:127.0.0.1]:49637: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.438] Delivered id=4 topic=grades to ipv6:[::ffff:127.0.0.1]:49637: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.472] Ack id=3 topic=grades account=alice from ipv6:[::ffff:127.0.0.1]:49637: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - 200 - application/grpc 11.3243ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.486] Ack id=4 topic=grades account=alice from ipv6:[::ffff:127.0.0.1]:49637: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Ack - 200 - application/grpc 10.2098ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.614] Subscriber gone topic=grades ipv6:[::ffff:127.0.0.1]:49637", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - 200 - application/grpc 179.6539ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:29:32.859] Subscribe rejected topic=grades from ipv6:[::ffff:127.0.0.1]:49638: Unauthenticated (subscriber token malformed, unknown or unusable)", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Grpc.AspNetCore.Server.ServerCallHandler[7]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Error status code 'Unauthenticated' with detail 'login refused: unknown account token' raised.", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:49620/broker.Broker/Subscribe - 200 0 application/grpc 112.7822ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Application is shutting down...", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:30:46.435] Tokens file: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-grpc\\tokens.txt (read on every publish)", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:30:46.446] DeliveryLoop started", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[14]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Now listening on: http://[::]:50406", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Application started. Press Ctrl+C to shut down.", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Hosting environment: Production", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Content root path: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-grpc", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:30:46.467] gRPC broker listening on port 50406", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:30:47.431] Tokens file loaded: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-grpc\\tokens.txt (2 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:30:47.568] Publish id=1 topic=grades publisher=teacher from ipv6:[::ffff:127.0.0.1]:50409: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 - application/grpc 182.1271ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:30:47.743] Publish id=2 topic=grades publisher=teacher from ipv6:[::ffff:127.0.0.1]:50410: ok", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 - application/grpc 9.3519ms", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:30:47.906] Subscribers file loaded: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-grpc\\subscribers.txt (2 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 29.64, "pane": "broker", "text": "[13:30:48.033] Subscriber added topic=grades ipv6:[::ffff:127.0.0.1]:50411 client=\"\" account=\"alice\" resume=after id 2, 0 missed messages", "kind": "broker", "hold": null}
+{"t": 29.65, "pane": "alice", "text": "Subscribing to http://127.0.0.1:50406 topic=grades", "kind": "sub", "hold": null}
+{"t": 29.65, "pane": "alice", "text": "Account \"alice\" on topic=grades: resuming after id 2, 0 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 29.65, "pane": "cmd", "text": "$ subscribe bob: * - sub-bob-000001", "kind": "line", "hold": null}
+{"t": 29.95, "pane": "cmd", "text": "PASS bob (*) logs in: he follows every topic and starts from now", "kind": "pass", "hold": 900}
+{"t": 29.95, "pane": "broker", "text": "[13:30:48.677] Subscriber gone topic=grades ipv6:[::ffff:127.0.0.1]:50411", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - 200 - application/grpc 777.8319ms", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/ListTopics - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "[13:30:48.811] ListTopics from ipv6:[::ffff:127.0.0.1]:50412: 1 topics", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/ListTopics - 200 - application/grpc 3.6998ms", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "broker", "text": "[13:30:48.909] Subscriber added topic=grades ipv6:[::ffff:127.0.0.1]:50412 client=\"\" account=\"bob\" resume=after id 2, 0 missed messages", "kind": "broker", "hold": null}
+{"t": 29.95, "pane": "bob", "text": "Following every topic (*) of http://127.0.0.1:50406: new topics are picked up every 2 seconds. Stop with Ctrl+C.", "kind": "sub", "hold": null}
+{"t": 29.95, "pane": "bob", "text": "Subscribing to http://127.0.0.1:50406 topic=grades", "kind": "sub", "hold": null}
+{"t": 29.95, "pane": "bob", "text": "Account \"bob\" on topic=grades: resuming after id 2, 0 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 29.95, "pane": "cmd", "text": "$ publish grades as teacher: live-3", "kind": "line", "hold": null}
+{"t": 30.12, "pane": "cmd", "text": "  Published id=3", "kind": "line", "hold": null}
+{"t": 30.12, "pane": "cmd", "text": "PASS live message on grades reaches bob", "kind": "pass", "hold": 900}
+{"t": 30.12, "pane": "cmd", "text": "$ publish news as teacher: n-1", "kind": "line", "hold": null}
+{"t": 30.29, "pane": "cmd", "text": "  Published id=1", "kind": "line", "hold": null}
+{"t": 32.1, "pane": "cmd", "text": "PASS a topic created later (news) is followed live", "kind": "pass", "hold": 900}
+{"t": 32.1, "pane": "cmd", "text": "$ publish sports as ana: sp-1", "kind": "line", "hold": null}
+{"t": 32.33, "pane": "cmd", "text": "  Published id=1", "kind": "line", "hold": null}
+{"t": 33.85, "pane": "cmd", "text": "PASS ana (*) creates sports, and bob follows it live", "kind": "pass", "hold": 900}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:49.125] Publish id=3 topic=grades publisher=teacher from ipv6:[::ffff:127.0.0.1]:50413: ok", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 - application/grpc 8.9417ms", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:49.127] Delivered id=3 topic=grades to ipv6:[::ffff:127.0.0.1]:50412: ok", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:49.149] Ack id=3 topic=grades account=bob from ipv6:[::ffff:127.0.0.1]:50412: ok", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - 200 - application/grpc 17.7671ms", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:49.295] Publish id=1 topic=news publisher=teacher from ipv6:[::ffff:127.0.0.1]:50414: ok", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 - application/grpc 9.5136ms", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/ListTopics - application/grpc -", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:50.843] ListTopics from ipv6:[::ffff:127.0.0.1]:50412: 2 topics", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/ListTopics - 200 - application/grpc 0.3213ms", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:50.856] Subscriber added topic=news ipv6:[::ffff:127.0.0.1]:50412 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:50.856] Delivered id=1 topic=news to ipv6:[::ffff:127.0.0.1]:50412: ok", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:50.867] Ack id=1 topic=news account=bob from ipv6:[::ffff:127.0.0.1]:50412: ok", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - 200 - application/grpc 10.6120ms", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:51.330] Topic created topic=sports owner=ana from ipv6:[::ffff:127.0.0.1]:50515", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:51.335] Publish id=1 topic=sports publisher=ana from ipv6:[::ffff:127.0.0.1]:50515: ok", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 - application/grpc 76.9073ms", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/ListTopics - application/grpc -", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:52.859] ListTopics from ipv6:[::ffff:127.0.0.1]:50412: 3 topics", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/ListTopics - 200 - application/grpc 0.2522ms", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:52.871] Subscriber added topic=sports ipv6:[::ffff:127.0.0.1]:50412 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "[13:30:52.871] Delivered id=1 topic=sports to ipv6:[::ffff:127.0.0.1]:50412: ok", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 33.85, "pane": "bob", "text": "[grades] teacher: live-3", "kind": "sub", "hold": null}
+{"t": 33.85, "pane": "bob", "text": "Subscribing to http://127.0.0.1:50406 topic=news", "kind": "sub", "hold": null}
+{"t": 33.85, "pane": "bob", "text": "Account \"bob\" on topic=news: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 33.85, "pane": "bob", "text": "[news] teacher: n-1", "kind": "sub", "hold": null}
+{"t": 33.85, "pane": "bob", "text": "Subscribing to http://127.0.0.1:50406 topic=sports", "kind": "sub", "hold": null}
+{"t": 33.85, "pane": "bob", "text": "Account \"bob\" on topic=sports: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 33.85, "pane": "bob", "text": "[sports] ana: sp-1", "kind": "sub", "hold": null}
+{"t": 33.85, "pane": "cmd", "text": "$ broker admin topics (owners are kept on disk)", "kind": "line", "hold": null}
+{"t": 33.85, "pane": "cmd", "text": "$ publish sports as teacher: not mine", "kind": "line", "hold": null}
+{"t": 34.02, "pane": "cmd", "text": "  RPC error: PermissionDenied topic not allowed", "kind": "line", "hold": null}
+{"t": 34.02, "pane": "cmd", "text": "$ publish sports as teacher: again", "kind": "line", "hold": null}
+{"t": 34.17, "pane": "cmd", "text": "  RPC error: PermissionDenied topic not allowed", "kind": "line", "hold": null}
+{"t": 34.17, "pane": "cmd", "text": "PASS teacher is refused on ana's sports (403 / PermissionDenied)", "kind": "pass", "hold": 900}
+{"t": 34.58, "pane": "broker", "text": "[13:30:52.882] Ack id=1 topic=sports account=bob from ipv6:[::ffff:127.0.0.1]:50412: ok", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - 200 - application/grpc 10.6795ms", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "[13:30:53.016] Publish rejected topic=sports from ipv6:[::ffff:127.0.0.1]:50516: PermissionDenied topic not allowed", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Grpc.AspNetCore.Server.ServerCallHandler[7]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Error status code 'PermissionDenied' with detail 'topic not allowed' raised.", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 0 application/grpc 9.3432ms", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "[13:30:53.180] Publish rejected topic=sports from ipv6:[::ffff:127.0.0.1]:50517: PermissionDenied topic not allowed", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Grpc.AspNetCore.Server.ServerCallHandler[7]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Error status code 'PermissionDenied' with detail 'topic not allowed' raised.", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 0 application/grpc 1.9441ms", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "[13:30:53.605] Subscriber gone topic=grades ipv6:[::ffff:127.0.0.1]:50412", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - 200 - application/grpc 4766.9373ms", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "[13:30:53.605] Subscriber gone topic=news ipv6:[::ffff:127.0.0.1]:50412", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - 200 - application/grpc 2760.9574ms", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "[13:30:53.605] Subscriber gone topic=sports ipv6:[::ffff:127.0.0.1]:50412", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - 200 - application/grpc 745.5919ms", "kind": "broker", "hold": null}
+{"t": 34.58, "pane": "cmd", "text": "$ publish grades as teacher: g-4", "kind": "line", "hold": null}
+{"t": 34.75, "pane": "cmd", "text": "  Published id=4", "kind": "line", "hold": null}
+{"t": 34.75, "pane": "cmd", "text": "$ publish news as teacher: n-2", "kind": "line", "hold": null}
+{"t": 34.91, "pane": "cmd", "text": "  Published id=2", "kind": "line", "hold": null}
+{"t": 34.91, "pane": "cmd", "text": "$ publish sports as ana: sp-2", "kind": "line", "hold": null}
+{"t": 35.08, "pane": "cmd", "text": "  Published id=2", "kind": "line", "hold": null}
+{"t": 35.08, "pane": "cmd", "text": "$ publish weather as teacher: w-1", "kind": "line", "hold": null}
+{"t": 35.26, "pane": "cmd", "text": "  Published id=1", "kind": "line", "hold": null}
+{"t": 35.26, "pane": "cmd", "text": "$ subscribe bob (login again): * - sub-bob-000001", "kind": "line", "hold": null}
+{"t": 35.56, "pane": "cmd", "text": "PASS bob logs in again and gets every missed message on every topic, in order", "kind": "pass", "hold": 900}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:53.749] Publish id=4 topic=grades publisher=teacher from ipv6:[::ffff:127.0.0.1]:50518: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 - application/grpc 8.4109ms", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:53.916] Publish id=2 topic=news publisher=teacher from ipv6:[::ffff:127.0.0.1]:50519: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 - application/grpc 8.8123ms", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.081] Publish id=2 topic=sports publisher=ana from ipv6:[::ffff:127.0.0.1]:50520: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 - application/grpc 8.5219ms", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.251] Topic created topic=weather owner=teacher from ipv6:[::ffff:127.0.0.1]:50521", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.257] Publish id=1 topic=weather publisher=teacher from ipv6:[::ffff:127.0.0.1]:50521: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Publish'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Publish - 200 - application/grpc 18.8394ms", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/ListTopics - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.418] ListTopics from ipv6:[::ffff:127.0.0.1]:50522: 4 topics", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/ListTopics'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/ListTopics - 200 - application/grpc 0.1853ms", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.457] Subscriber added topic=weather ipv6:[::ffff:127.0.0.1]:50522 client=\"\" account=\"bob\" resume=after id 0, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.457] Delivered id=1 topic=weather to ipv6:[::ffff:127.0.0.1]:50522: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.459] Subscriber added topic=grades ipv6:[::ffff:127.0.0.1]:50522 client=\"\" account=\"bob\" resume=after id 3, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.459] Delivered id=4 topic=grades to ipv6:[::ffff:127.0.0.1]:50522: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.461] Subscriber added topic=sports ipv6:[::ffff:127.0.0.1]:50522 client=\"\" account=\"bob\" resume=after id 1, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.461] Delivered id=2 topic=sports to ipv6:[::ffff:127.0.0.1]:50522: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.463] Subscriber added topic=news ipv6:[::ffff:127.0.0.1]:50522 client=\"\" account=\"bob\" resume=after id 1, 1 missed messages", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.463] Delivered id=2 topic=news to ipv6:[::ffff:127.0.0.1]:50522: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.475] Ack id=1 topic=weather account=bob from ipv6:[::ffff:127.0.0.1]:50522: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - 200 - application/grpc 11.0165ms", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.484] Ack id=4 topic=grades account=bob from ipv6:[::ffff:127.0.0.1]:50522: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - 200 - application/grpc 19.8536ms", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.493] Ack id=2 topic=sports account=bob from ipv6:[::ffff:127.0.0.1]:50522: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - 200 - application/grpc 28.7104ms", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "[13:30:54.502] Ack id=2 topic=news account=bob from ipv6:[::ffff:127.0.0.1]:50522: ok", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - 200 - application/grpc 37.3606ms", "kind": "broker", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "Following every topic (*) of http://127.0.0.1:50406: new topics are picked up every 2 seconds. Stop with Ctrl+C.", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:50406 topic=weather", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:50406 topic=news", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:50406 topic=sports", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "Subscribing to http://127.0.0.1:50406 topic=grades", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "Account \"bob\" on topic=weather: resuming after id 0, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "Account \"bob\" on topic=grades: resuming after id 3, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "Account \"bob\" on topic=sports: resuming after id 1, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "[grades] teacher: g-4", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "[sports] ana: sp-2", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "[weather] teacher: w-1", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "Account \"bob\" on topic=news: resuming after id 1, 1 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "bob (login again)", "text": "[news] teacher: n-2", "kind": "sub", "hold": null}
+{"t": 35.56, "pane": "cmd", "text": "bob's position file: {\"grades\": 4, \"news\": 2, \"sports\": 2, \"weather\": 1}", "kind": "line", "hold": null}
+{"t": 35.56, "pane": "cmd", "text": "PASS the positions moved to the newest id of every topic", "kind": "pass", "hold": 900}
+{"t": 35.97, "pane": "cmd", "text": "$ subscribe alice (login again): grades - sub-alice-000001", "kind": "line", "hold": null}
+{"t": 36.27, "pane": "cmd", "text": "PASS alice gets exactly the grades messages she missed (live-3, g-4), in order", "kind": "pass", "hold": 900}
+{"t": 36.27, "pane": "broker", "text": "[13:30:54.993] Subscriber gone topic=grades ipv6:[::ffff:127.0.0.1]:50522", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - 200 - application/grpc 548.2745ms", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "[13:30:54.993] Subscriber gone topic=news ipv6:[::ffff:127.0.0.1]:50522", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - 200 - application/grpc 548.3473ms", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "[13:30:54.993] Subscriber gone topic=sports ipv6:[::ffff:127.0.0.1]:50522", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - 200 - application/grpc 548.3792ms", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "[13:30:54.993] Subscriber gone topic=weather ipv6:[::ffff:127.0.0.1]:50522", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - 200 - application/grpc 548.4096ms", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "[13:30:55.131] Subscriber added topic=grades ipv6:[::ffff:127.0.0.1]:50523 client=\"\" account=\"alice\" resume=after id 2, 2 missed messages", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "[13:30:55.131] Delivered id=3 topic=grades to ipv6:[::ffff:127.0.0.1]:50523: ok", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "[13:30:55.131] Delivered id=4 topic=grades to ipv6:[::ffff:127.0.0.1]:50523: ok", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "[13:30:55.164] Ack id=3 topic=grades account=alice from ipv6:[::ffff:127.0.0.1]:50523: ok", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - 200 - application/grpc 10.5648ms", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - application/grpc -", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "[13:30:55.178] Ack id=4 topic=grades account=alice from ipv6:[::ffff:127.0.0.1]:50523: ok", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Ack'", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Ack - 200 - application/grpc 10.7150ms", "kind": "broker", "hold": null}
+{"t": 36.27, "pane": "alice (login again)", "text": "Subscribing to http://127.0.0.1:50406 topic=grades", "kind": "sub", "hold": null}
+{"t": 36.27, "pane": "alice (login again)", "text": "Account \"alice\" on topic=grades: resuming after id 2, 2 missed message(s) first", "kind": "sub", "hold": null}
+{"t": 36.27, "pane": "alice (login again)", "text": "[grades] teacher: live-3", "kind": "sub", "hold": null}
+{"t": 36.27, "pane": "alice (login again)", "text": "[grades] teacher: g-4", "kind": "sub", "hold": null}
+{"t": 36.28, "pane": "cmd", "text": "$ subscribe bad token: grades - sub-nobody-00000", "kind": "line", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "[13:30:55.302] Subscriber gone topic=grades ipv6:[::ffff:127.0.0.1]:50523", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - 200 - application/grpc 173.7536ms", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "      Request starting HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - application/grpc -", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "      Executing endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "[13:30:55.550] Subscribe rejected topic=grades from ipv6:[::ffff:127.0.0.1]:50524: Unauthenticated (subscriber token malformed, unknown or unusable)", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "info: Grpc.AspNetCore.Server.ServerCallHandler[7]", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "      Error status code 'Unauthenticated' with detail 'login refused: unknown account token' raised.", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "      Executed endpoint 'gRPC - /broker.Broker/Subscribe'", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "info: Microsoft.AspNetCore.Hosting.Diagnostics[2]", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "broker", "text": "      Request finished HTTP/2 POST http://127.0.0.1:50406/broker.Broker/Subscribe - 200 0 application/grpc 112.2999ms", "kind": "broker", "hold": null}
+{"t": 36.78, "pane": "bad token", "text": "Subscribing to http://127.0.0.1:50406 topic=grades", "kind": "sub", "hold": null}
+{"t": 36.78, "pane": "bad token", "text": "Login refused: the broker does not know this account token (Unauthenticated).", "kind": "sub", "hold": null}
+{"t": 36.78, "pane": "bad token", "text": "Check the token in subscribers.txt, or make the account with: broker admin subscribers add <name> <topics|*>", "kind": "sub", "hold": null}
+{"t": 36.78, "pane": "cmd", "text": "PASS a refused account token: login refused with the way to fix it, exit code 1", "kind": "pass", "hold": 900}
+{"t": 36.78, "pane": "cmd", "text": "$ broker admin subscribers list", "kind": "line", "hold": null}
+{"t": 36.89, "pane": "cmd", "text": "  ACCOUNT  TOPICS  TOKEN   POSITIONS", "kind": "line", "hold": null}
+{"t": 36.89, "pane": "cmd", "text": "  bob      *       hashed  grades:4  news:2  sports:2  weather:1", "kind": "line", "hold": null}
+{"t": 36.89, "pane": "cmd", "text": "  alice    grades  hashed  grades:4", "kind": "line", "hold": null}
+{"t": 36.89, "pane": "cmd", "text": "PASS subscribers.txt keeps the secrets as PBKDF2 hashes", "kind": "pass", "hold": 900}
+{"t": 36.91, "pane": "broker", "text": "info: Microsoft.Hosting.Lifetime[0]", "kind": "broker", "hold": null}
+{"t": 36.91, "pane": "broker", "text": "      Application is shutting down...", "kind": "broker", "hold": null}
+{"t": 36.91, "pane": "cmd", "text": "cs-grpc: all checks passed", "kind": "pass", "hold": 1500}
+{"t": 36.91, "pane": "cmd", "text": "slow publisher: a body that never arrives gets 408 after 30 seconds (Go and C#)", "kind": "section", "hold": 1800}
+{"t": 36.91, "pane": "cmd", "text": "waiting 30 seconds for both HTTP brokers ...", "kind": "line", "hold": 3000}
+{"t": 36.91, "pane": "cmd", "text": "$ broker admin publishers add teacher grades tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 36.91, "pane": "cmd", "text": "$ broker admin publishers add teacher grades tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 37.01, "pane": "cmd", "text": "  Added publisher teacher, topics grades", "kind": "line", "hold": null}
+{"t": 37.01, "pane": "cmd", "text": "  Token: tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 37.01, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 37.01, "pane": "cmd", "text": "$ start the GO HTTP broker on port 50526", "kind": "cmd", "hold": null}
+{"t": 37.04, "pane": "cmd", "text": "  Added publisher teacher, topics grades", "kind": "line", "hold": null}
+{"t": 37.04, "pane": "cmd", "text": "  Token: tok-teacher-0001", "kind": "line", "hold": null}
+{"t": 37.04, "pane": "cmd", "text": "  (the token is stored as a hash; it is shown only now)", "kind": "line", "hold": null}
+{"t": 37.04, "pane": "cmd", "text": "$ start the CS HTTP broker on port 50525", "kind": "cmd", "hold": null}
+{"t": 67.99, "pane": "broker", "text": "2026/12/10 13:30:56 Tokens file: C:\\Users\\DINUSA~1\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\go-http\\tokens.txt (read on every publish)", "kind": "broker", "hold": null}
+{"t": 67.99, "pane": "broker", "text": "2026/12/10 13:30:56 Broker listening on 127.0.0.1:50526", "kind": "broker", "hold": null}
+{"t": 67.99, "pane": "broker", "text": "2026/12/10 13:30:56 POST /topics/grades/messages from 127.0.0.1:50531", "kind": "broker", "hold": null}
+{"t": 67.99, "pane": "broker", "text": "2026/12/10 13:30:56 Tokens file loaded: C:\\Users\\DINUSA~1\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\go-http\\tokens.txt (1 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 67.99, "pane": "broker", "text": "2026/12/10 13:31:27 408 body not received in time topic=grades from 127.0.0.1:50531", "kind": "broker", "hold": null}
+{"t": 67.99, "pane": "broker", "text": "2026/12/10 13:31:27 Broker stopping (signal); every accepted message is already on disk", "kind": "broker", "hold": null}
+{"t": 68.03, "pane": "broker", "text": "[13:30:56.114] Tokens file: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-http\\tokens.txt (read on every publish)", "kind": "broker", "hold": null}
+{"t": 68.03, "pane": "broker", "text": "[13:30:56.139] Broker listening on http://127.0.0.1:50525/", "kind": "broker", "hold": null}
+{"t": 68.03, "pane": "broker", "text": "[13:30:56.981] POST /topics/grades/messages from 127.0.0.1:50532", "kind": "broker", "hold": null}
+{"t": 68.03, "pane": "broker", "text": "[13:30:56.987] Tokens file loaded: C:\\Users\\Dinusauuuur\\AppData\\Local\\Temp\\claude\\s\\673212285461\\scratchpad\\livedata\\cs-http\\tokens.txt (1 entries, 0 in plain text, 0 lines skipped)", "kind": "broker", "hold": null}
+{"t": 68.03, "pane": "broker", "text": "[13:31:27.051] 408 body not received in time topic=grades from 127.0.0.1:50532", "kind": "broker", "hold": null}
+{"t": 68.03, "pane": "broker", "text": "[13:31:27.051] Broker stopping (Ctrl+C); every accepted message is already on disk", "kind": "broker", "hold": null}
+{"t": 68.03, "pane": "cmd", "text": "go: HTTP/1.1 408 Request Timeout after 30.1 s", "kind": "pass", "hold": 1500}
+{"t": 68.03, "pane": "cmd", "text": "cs: HTTP/1.1 408 Request Timeout after 30.1 s", "kind": "pass", "hold": 1500}

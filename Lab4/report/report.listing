@@ -1,0 +1,8 @@
+### no token -> expect Unauthenticated
+RPC error: rpc error: code = Unauthenticated desc = missing token
+
+### tok-phone to news -> expect PermissionDenied
+RPC error: rpc error: code = PermissionDenied desc = topic not allowed
+
+### tok-phone to grades -> expect OK
+Published id=11

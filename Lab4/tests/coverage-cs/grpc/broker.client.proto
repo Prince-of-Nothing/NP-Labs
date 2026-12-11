@@ -1,0 +1,79 @@
+syntax = "proto3";
+package broker;
+option csharp_namespace = "BrokerClientTests";
+option go_package = "nplabs/lab4grpc/pb;broker";
+import "google/protobuf/timestamp.proto";
+
+service Broker {
+  rpc Publish (PublishRequest) returns (PublishReply);
+  rpc Subscribe (SubscribeRequest) returns (stream Message);
+  rpc ListTopics (ListTopicsRequest) returns (ListTopicsReply);
+
+  // Not part of the lab contract, an optional extension: a subscriber that has an account
+  // acknowledges the messages it has received, so the broker can keep its position.
+  rpc Ack (AckRequest) returns (AckReply);
+}
+
+// The token is not part of the request body. It travels in the "authorization"
+// metadata as "Bearer <token>". Field 4 used to carry the token in the body; it is
+// reserved so that it cannot be reused by mistake.
+message PublishRequest {
+  reserved 4;
+  reserved "token";
+  string topic = 1;
+  string sender = 2;
+  string body = 3;
+}
+
+message PublishReply {
+  int64 id = 1;
+  string topic = 2;
+  string sender = 3;
+  string body = 4;
+  google.protobuf.Timestamp time = 5;
+}
+
+// A plain Subscribe (only the topic) gets the messages published after it
+// subscribed. A subscriber that wants the messages it missed while it was away
+// also sends after_id, the id of the last message it saw on this topic: the broker
+// then sends every message with a higher id first, and the live ones after them.
+// The broker also answers with the header "last-id", the newest id of the topic
+// at the moment of subscribing, so a new named subscriber knows where it starts.
+//
+// A subscriber that has an account sends its token in the metadata
+// "authorization: Bearer <token>". The broker then knows the position (the last
+// acknowledged id), so after_id is not needed: it sends the messages after the position
+// first, and answers with the headers "account" and "resume-after" (the position used).
+message SubscribeRequest {
+  string topic = 1;
+  string client = 2;           // optional name, only used in the broker's log
+  optional int64 after_id = 3; // optional resume point, see above
+}
+
+message Message {
+  int64 id = 1;
+  string topic = 2;
+  string sender = 3;
+  string body = 4;
+  google.protobuf.Timestamp time = 5;
+}
+
+message ListTopicsRequest {}
+
+message ListTopicsReply {
+  repeated TopicInfo topics = 1;
+}
+
+message TopicInfo {
+  string name = 1;
+  int32 size = 2;
+}
+
+// The subscriber (identified by its account token in the metadata) has received every
+// message of the topic up to id. The position never moves back.
+message AckRequest {
+  string topic = 1;
+  int64 id = 2;
+}
+
+message AckReply {}

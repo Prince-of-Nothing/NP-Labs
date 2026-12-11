@@ -20,9 +20,12 @@ topic.
 | `POST /topics/{topic}/messages` | 202 Accepted + message (`id`, `topic`, `sender`, `body`, `time`) |
 | `GET /topics/{topic}/stream` | 200 OK, open response, one JSON message per line |
 | `GET /topics` | 200 OK, topics + sizes |
+| `POST /topics/{topic}/ack` | 204; optional extension for subscriber accounts (see below), not part of the lab's table |
 
-- Tokens file lines: `<token> <publisher> <topic1,topic2>`.
-- Missing/unknown token → 401 + `WWW-Authenticate: Bearer`; wrong topic → 403.
+- Tokens file lines: `<secret> <publisher> <topic1,topic2>`. The secret is a salted PBKDF2 hash of the
+  token (see "How are the tokens stored" below); an older plain-text file still works.
+- Missing/unknown token → 401 + `WWW-Authenticate: Bearer`; a topic the token may not use → 403. A publisher
+  whose line lists `*` may create a new topic and then owns it (see "Why does `*` let a publisher create topics").
 - Persistence: `broker-data/<topic>/messages.journal` gets one line per accepted message,
   flushed before the answer; `messages.json` is a snapshot rewritten through `.tmp` and renamed
   every 100 messages; ids resume from max(id)+1 after replaying the journal.
@@ -41,17 +44,26 @@ service Broker {
 - Same topics/messages/ids/persistence as Part 1; no HTTP API in this part.
 - Token in `authorization` metadata (`Bearer <token>`); missing/unknown →
   `Unauthenticated`, topic not allowed → `PermissionDenied`.
+- The proto has one extra optional rpc after the lab's contract, `Ack` (used only by subscriber accounts).
+  `Publish`, `Subscribe` and `ListTopics` and the `Message` fields 1-5 are exactly the given ones.
 
 ## Verified
 
-- Two publishers, one topic: 20 messages, ids 1–20 unique, all delivered, no loss.
-- Two subscribers: both receive every message, in order.
-- Subscriber gone: removed, delivery to the others continues.
-- Restart: stored messages still there, next id continues (1,2 → restart → 3).
-- HTTP auth 401/403/202; gRPC Unauthenticated/PermissionDenied/OK.
-- Go and C# interoperate: Go publisher/subscriber against the C# broker and
-  C# publisher/subscriber against the Go broker; `ListTopics` returns sizes on
-  both brokers.
+Round 6, on the Windows PC (Windows 11, Go 1.27.4, .NET SDK 10.0.404), with the code of this round:
+
+- `Lab4/tests/lab4_suite.py`: **266 of 266 checks pass**. The checks cover the admin CLI (both brokers print the same
+  lists), the HTTP input rules and robustness, two publishers into one topic (HTTP and gRPC), a stalled subscriber,
+  accounts with every broker and client pair, topic creation and ownership (HTTP and gRPC, both brokers, including a
+  race and a restart), and hashed secrets (each broker reads the file written by the other language's admin, and
+  plain-text tokens still work until `hash` converts them). The 408 check runs on both HTTP brokers. The suite needed a
+  small signal shim for Windows (Ctrl+Break for Ctrl+C, a kill for SIGTERM, NtSuspendProcess for SIGSTOP); its checks are
+  the same as on Linux. It has not been run on Linux since the hashing and creation phases were added.
+- `run-lab4.cmd demo both` (PowerShell runner): **44 of 44 PASS**, HTTP and gRPC, with the live token edits done
+  through the admin command.
+- `run-lab4.sh demo both` under Git Bash on the same PC (the bash runner's Windows path): 44 of 44 PASS, exit 0.
+- All six C# projects build with 0 warnings and 0 errors; `gofmt` and `go vet` are clean for both Go modules.
+
+Earlier rounds (Linux, round 5 and before) are described in the README and in the git history of this file.
 
 ## Why these choices
 
@@ -102,11 +114,6 @@ typed `.proto` contract, generated stubs, binary protobuf over HTTP/2 and a
 server-streaming call. The gRPC version has no HTTP API; the contract replaces
 the table of methods and fields.
 
-<<<<<<< Updated upstream
-**Do subscribers get old messages after reconnect?** No. `Subscribe` delivers new
-messages as they arrive, as the lab requires. Persistence is for surviving a
-broker restart and continuing ids, not for replaying history to a new subscriber.
-=======
 **Do subscribers get old messages after reconnect?** Not by default. A plain `Subscribe`
 delivers messages published after it subscribed, as the lab requires, and a restart does not
 change that. Persistence is for surviving a broker restart and continuing ids. A subscriber that
@@ -127,7 +134,7 @@ is what keeps the ids unique and the order the same for every subscriber.
 A **subscriber account** is a line `<token> <account> <topics>` in `subscribers.txt`. The subscriber sends the
 account token (`Authorization: Bearer` / `authorization` metadata) and acknowledges each message after printing it
 (`POST /topics/<t>/ack` or the `Ack` rpc). The broker keeps the last acknowledged id per account and topic in
-`broker-data/.positions/<id>.json`, `<id>` being the account's id derived from its secret (temp file, fsync, rename; positions only move forward). On the next
+`broker-data/.positions/<account>.json` (temp file, fsync, rename; positions only move forward). On the next
 subscribe the broker sends everything after that id first and then the live messages, under the topic lock, so
 there is no gap or duplicate. The archive is the topic history the broker already stores, so nothing is stored twice.
 It is at least once: a crash between printing and acknowledging repeats one message, never loses one. The first
@@ -141,7 +148,6 @@ line, keeping comments and line endings, and the running broker reads the files 
 restart. It is deliberately not a network API: the HTTP table and the gRPC contract of the lab stay as they are, and
 a person who can run the command on the broker's machine can already edit the files. Tokens are stored as hashes, so `list` shows
 `hashed`; a new token is shown once, when it is made.
->>>>>>> Stashed changes
 
 **Slow subscriber.** Each subscriber has its own queue. Delivery only appends to the
 queues, so it never waits for a client, and one slow client cannot hold up the others.
@@ -156,8 +162,6 @@ resumes stays connected until its connection fails.
 topic not allowed". gRPC uses `Unauthenticated` and `PermissionDenied` for the
 same two cases.
 
-<<<<<<< Updated upstream
-=======
 **How are the tokens stored, and why?** (round 6, beyond the assignment) A token is a secret that the client sends;
 the broker only has to recognise it. So the file keeps a PBKDF2-HMAC-SHA256 hash of it: `pbkdf2-sha256$600000$<salt>$<key>`,
 with a random 16-byte salt per line and 600 000 iterations (the OWASP 2023 figure). If the file is read by someone else,
@@ -183,9 +187,8 @@ tokens is emptied as soon as the file changes, so the old token gets 401 at its 
 **Why does `*` let a publisher create topics, and who owns them?** The assignment names topics in the publisher's line. Without
 `*` nothing changes: a publisher can use the topics it lists, and a listed topic is created by its first message, with no
 owner. A line with `*` lets its publisher create any new topic name. The publisher that creates it becomes the owner: the
-owner is written to `broker-data/<topic>/owner.txt`, so the right survives a restart. It is the publisher's id, derived from the
-stored secret, not the token and not a name: the lines hold no name. `rotate` moves the ownership to the new id (see the admin
-commands in the README), so the owner keeps the topic through a rotation. Ownership gives the right to publish to that one topic and nothing else; for a topic that
+owner is written to `broker-data/<topic>/owner.txt`, so the right survives a restart, and it is the publisher's name, not the
+token, so a rotation keeps it. Ownership gives the right to publish to that one topic and nothing else; for a topic that
 already exists, the token must be listed for it or be its owner. Two creators racing for one new name are serialized by a
 lock in the broker: one creates it and the other gets 403 (the suite checks it). The admin decides who may create topics
 (only the lines with `*`), which is the reading we chose for "may create"; a token holder cannot create topics by itself.
@@ -207,7 +210,7 @@ assignment) The account is the login. Its line says `*`, so every topic is allow
 (`GET /topics`, or `ListTopics` over gRPC) every two seconds and starts a follower for each topic it has not seen; a topic
 created later is followed live. When the subscriber is closed and started again, it logs in on each topic with the same
 token, and the broker sends what the account missed on that topic, in order, once. The rule that makes this right is in the
-position file: the first login of an account (no `.positions` file for its id yet) starts every topic that exists at that moment from
+position file: the first login of an account (no `.positions` file yet) starts every topic that exists at that moment from
 its newest message, so a new account does not get the old history, as before. A topic that appears later has no position
 for that account, so it is read from its first message (id 0): the account was not there when it was created and missed all of
 it. A topic the admin grants later and that already has messages is read from the start for the same reason; the README says so.
@@ -245,9 +248,9 @@ snapshots, the journal and positions are flushed to disk. Both HTTP brokers time
 sending its body: 408 after 30 seconds, with `Connection: close`, and the open subscriber streams are not limited.
 The C# broker reads the body on a worker task with that deadline.
 
->>>>>>> Stashed changes
 ## Layout
 
+- `tests/lab4_suite.py` (the automated checks), `run-lab4.sh`, `run-lab4.ps1`, `run-lab4.cmd` (the runners, in the repository root)
 - `part1-http/broker`, `part1-http/publisher`, `part1-http/subscriber`
 - `part1-http/go/{broker,publisher,subscriber}`
 - `part2-grpc/broker`, `part2-grpc/publisher`, `part2-grpc/subscriber`
@@ -260,8 +263,8 @@ The C# broker reads the body on a worker task with that deadline.
   or without a BOM, or UTF-16 (Windows PowerShell 5 `>`); the Go brokers decode both. A read
   error (file missing in the folder the broker started from, a lock, a folder with that name)
   refuses every publish and is logged once. Each broker logs the full path at startup and a
-  line when the content changes. The C# brokers got the same change but were not compiled.
-- Subscribers take `topic` or `topic1,topic2`: one stream per topic, output `[topic] sender: body`.
+  line when the content changes. Go and C# brokers were both tested after this change (C# on Linux, .NET 10.0.115; the round 6 suite also passed on Windows with .NET 10.0.404).
+- Subscribers take `topic` or `topic1,topic2`: one stream per topic, output `[topic] sender: body`. An optional third argument (a name) turns on the catch-up described above; an optional fourth (an account token) uses the broker-side position instead (`-` as the name means none).
 - A token is always required: with no `tokens.txt`, every publish gets 401. The
   broker records the **token owner** as the sender,
   not a client-supplied name; topic names are validated so they cannot escape
@@ -272,88 +275,3 @@ The C# broker reads the body on a worker task with that deadline.
   [evidence/cross-device-2026-11-26/](./evidence/cross-device-2026-11-26/README.md).
 - On Windows, run `enable-lan-http.ps1` once as Administrator to allow the C#
   `HttpListener` broker on `http://+:8080/`.
-
-## Interactive Mode (Beyond the Assignment)
-
-The interactive feature is an **opt-in extension** that lets subscribers and publishers manage their
-topic subscriptions and entered topics at runtime, without restarting the broker or the clients.
-All defaults are unchanged: a broker started without the flag behaves exactly as before, and a
-plain subscriber or publisher without the interactive flag works as the assignment requires.
-
-### Broker flag
-
-- `-open-registration` — enables the self-service endpoints (`/accounts/register`,
-  `/accounts/login`, `/subscriptions`, `/publishers/topics/...`). The flag is optional;
-  without it the interactive endpoints return 404. The broker still reads `tokens.txt` and
-  `subscribers.txt` on every use, so admin-created accounts and tokens work immediately.
-
-### Client flags
-
-- Subscriber: `-interactive` — starts the subscriber in interactive mode. It prints a prompt
-  and accepts slash commands.
-- Publisher: `-interactive` — starts the publisher in interactive mode. It prints a prompt
-  and accepts slash commands.
-
-### Broker endpoints (enabled by `-open-registration`)
-
-| HTTP | gRPC | Purpose |
-|---|---|---|
-| `POST /accounts/register` | `RegisterAccount` | Create a subscriber or publisher account; returns a token and identity. Body: `{"password": "...", "topics": "grades,news", "publisher": false}` |
-| `POST /accounts/login` | `LoginAccount` | Verify a token and return its type, identity and allowed topics. Body: `{"token": "..."}` |
-| `GET /subscriptions` | `ListSubscriptions` | List the topics the account is currently subscribed to. |
-| `PUT /subscriptions/<topic>` | `SubscribeTopic` | Subscribe the account to a topic (if allowed by its grant list). |
-| `DELETE /subscriptions/<topic>` | `UnsubscribeTopic` | Unsubscribe from a topic (position is kept; the next subscription resumes from it). |
-| `POST /publishers/topics/<topic>` | `EnterTopic` | Mark that the publisher is actively publishing to this topic (live stream starts). |
-| `DELETE /publishers/topics/<topic>` | `LeaveTopic` | Mark that the publisher left the topic (position kept; re-enter resumes live stream). |
-
-All endpoints require a valid token in the `Authorization: Bearer <token>` header (HTTP) or
-`authorization` metadata (gRPC). Subscriber endpoints accept subscriber account tokens;
-publisher endpoints accept publisher tokens. A refused token returns 401 / `Unauthenticated`;
-a topic not in the account's grant list returns 403 / `PermissionDenied`.
-
-### Slash commands (interactive clients)
-
-**Subscriber** (`subscriber -interactive`):
-
-| Command | Effect |
-|---|---|
-| `/sub <topic>` | Subscribe to a topic (if allowed by the account's grant list). |
-| `/unsub <topic>` | Unsubscribe from a topic; the broker keeps the position, so the next `/sub` resumes from it. |
-| `/topics` | List currently subscribed topics and all broker topics. |
-| `/quit` | Exit the program. |
-
-**Publisher** (`publisher -interactive`):
-
-| Command | Effect |
-|---|---|
-| `/enter <topic>` | Enter a topic (starts the live stream to subscribers of that topic). |
-| `/leave <topic>` | Leave a topic (stream stops; re-enter restarts the live stream without a process restart). |
-| `/use <topic>` | Switch the default topic for subsequent messages. |
-| `/topics` | List entered topics and all broker topics. |
-| `/login <token>` | Change the publisher token. |
-| `/quit` | Exit the program. |
-
-Lines that start with `/` are commands and are not sent. A line starting with `//` sends a
-single `/` as a message.
-
-### Behavior
-
-- **Opt-in**: the feature is off by default. A broker without `-open-registration` does not
-  expose the endpoints; a client without `-interactive` runs in the original non-interactive
-  mode. All existing scripts, tests and demos work unchanged.
-- **Positions preserved**: when a subscriber unsubscribes (`/unsub`) or a publisher leaves
-  (`/leave`), the broker keeps the account's acknowledged position for that topic. The next
-  subscription or re-enter resumes the live stream from that position without restarting the
-  client or the broker.
-- **Live stream restart**: `/leave` followed by `/enter` on the same topic restarts the
-  live delivery immediately; the process stays running.
-- **No new state required**: the broker stores active subscriptions and entered topics in
-  `broker-data/.positions/subscriptions_<id>.txt` and `entered_<id>.txt`, written atomically
-  through temporary files, so the information survives a broker restart.
-
-### Test coverage
-
-The automated suite (`tests/lab4_suite.py`) was extended with an `interactive` phase that
-exercises the endpoints and slash commands against all four broker/client combinations
-(Go/C# broker with Go/C# client, HTTP and gRPC). The phase checks registration, login,
-subscribe/unsubscribe, enter/leave, position preservation, and live stream restart.

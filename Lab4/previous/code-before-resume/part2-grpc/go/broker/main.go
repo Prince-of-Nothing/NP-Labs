@@ -1,0 +1,491 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pb "nplabs/lab4grpc/pb"
+)
+
+type MessageRec struct {
+	ID     int64     `json:"id"`
+	Topic  string    `json:"topic"`
+	Sender string    `json:"sender"`
+	Body   string    `json:"body"`
+	Time   time.Time `json:"time"`
+}
+
+// subscriber is one open Subscribe stream. Deliveries are appended to its queue
+// without blocking, so a slow subscriber never holds up the others. Its handler
+// sends the queue out in order, and the stream is removed only when a send fails
+// (the client is gone or the connection is dead).
+type subscriber struct {
+	client string
+	mu     sync.Mutex
+	queue  []*pb.Message
+	wake   chan struct{} // holds at most one signal: the queue is not empty
+}
+
+// push appends a message to the queue. It never blocks.
+func (s *subscriber) push(m *pb.Message) {
+	s.mu.Lock()
+	s.queue = append(s.queue, m)
+	s.mu.Unlock()
+	select {
+	case s.wake <- struct{}{}:
+	default: // a signal is already waiting
+	}
+}
+
+// take removes and returns everything queued so far.
+func (s *subscriber) take() []*pb.Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	batch := s.queue
+	s.queue = nil
+	return batch
+}
+
+// journalName is the append-only file of one topic. Every accepted message is
+// appended to it and flushed to disk before the publish is answered.
+const journalName = "messages.journal"
+
+// compactEvery is how many messages the journal collects before the snapshot
+// (messages.json) is rewritten and the journal is emptied.
+const compactEvery = 100
+
+// Topic holds the messages of one topic. mu protects its fields. pubMu makes one
+// publish at a time: take the id, store the message, write the file and queue the
+// delivery all happen under it, so the ids, the file and the delivery order agree.
+type Topic struct {
+	Name      string
+	NextID    int64
+	Messages  []MessageRec
+	Subs      map[*subscriber]struct{}
+	loadErr   error // set when messages.json could not be read; publishes are refused
+	journaled int   // messages in the journal not yet folded into messages.json
+	mu        sync.Mutex
+	pubMu     sync.Mutex
+}
+
+type Broker struct {
+	pb.UnimplementedBrokerServer
+	dataDir    string
+	tokensFile string
+	mu         sync.Mutex // protects topics
+	topics     map[string]*Topic
+
+	// Published messages waiting for delivery, in publish order. A publish waits
+	// here only when the deliveries are far behind (backpressure).
+	deliver chan MessageRec
+
+	// tokens remembers the last state of the tokens file written to the log.
+	tokens tokenCache
+}
+
+// validTopic: letters, digits, '-' and '_', 1 to 64 characters. A topic name is
+// used as a directory name, so nothing else is allowed.
+var validTopic = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+func newTopic(name string) *Topic {
+	return &Topic{Name: name, NextID: 1, Subs: map[*subscriber]struct{}{}}
+}
+
+func NewBroker(dataDir, tokensFile string) *Broker {
+	b := &Broker{
+		dataDir:    dataDir,
+		tokensFile: tokensFile,
+		topics:     map[string]*Topic{},
+		deliver:    make(chan MessageRec, 1024),
+	}
+	os.MkdirAll(dataDir, 0755)
+	b.load()
+	go b.deliveryLoop()
+	return b
+}
+
+func (b *Broker) load() {
+	entries, _ := os.ReadDir(b.dataDir)
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() || !validTopic.MatchString(name) {
+			continue
+		}
+		t := newTopic(name)
+		path := filepath.Join(b.dataDir, name, "messages.json")
+		if data, err := os.ReadFile(path); err == nil {
+			var msgs []MessageRec
+			if err := json.Unmarshal(data, &msgs); err != nil {
+				// Keep the unreadable file as it is: refuse publishes rather than
+				// overwrite it with a new file that starts again at id 1.
+				t.loadErr = err
+				log.Printf("ERROR topic=%s: cannot read %s (%v); publishes to this topic are refused until the file is repaired or removed", name, path, err)
+			} else {
+				t.Messages = msgs
+				for _, m := range msgs {
+					if m.ID >= t.NextID {
+						t.NextID = m.ID + 1
+					}
+				}
+			}
+		}
+		b.replayJournal(t)
+		b.topics[name] = t
+	}
+}
+
+func (b *Broker) topic(name string) *Topic {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t, ok := b.topics[name]
+	if !ok {
+		t = newTopic(name)
+		b.topics[name] = t
+		os.MkdirAll(filepath.Join(b.dataDir, name), 0755)
+	}
+	return t
+}
+
+// writeSnapshot writes the topic's messages to messages.json through a temporary
+// file, so a crash in the middle of a write leaves the old file in place. The caller
+// holds t.mu, so the file always holds the latest state and two writes for one
+// topic never overlap.
+func (b *Broker) writeSnapshot(t *Topic) error {
+	data, err := json.Marshal(t.Messages)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(b.dataDir, t.Name, "messages.json")
+	tmp := path + ".tmp"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path) // replaces the old file on Linux and on Windows
+}
+
+func toProto(m MessageRec) *pb.Message {
+	return &pb.Message{
+		Id: m.ID, Topic: m.Topic, Sender: m.Sender, Body: m.Body,
+		Time: timestamppb.New(m.Time),
+	}
+}
+
+// appendJournal adds one message to the end of the topic's journal and flushes it
+// to disk before returning. The caller holds t.pubMu and t.mu. If the write fails,
+// the journal is cut back to its old length, so a refused message never comes back.
+func (b *Broker) appendJournal(t *Topic, m MessageRec) error {
+	line, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+	f, err := os.OpenFile(filepath.Join(b.dataDir, t.Name, journalName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	start, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(line); err != nil {
+		f.Truncate(start)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Truncate(start)
+		return err
+	}
+	return nil
+}
+
+// compact folds the journal into the snapshot. The whole topic is written to
+// messages.json through a temporary file, and only then is the journal emptied.
+// A crash between the two steps is harmless: replayJournal skips the journal lines
+// that the snapshot already holds.
+func (b *Broker) compact(t *Topic) error {
+	if err := b.writeSnapshot(t); err != nil {
+		return err
+	}
+	err := os.Truncate(filepath.Join(b.dataDir, t.Name, journalName), 0)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	t.journaled = 0
+	return nil
+}
+
+// replayJournal adds the journal's messages that the snapshot does not hold yet.
+// A last line cut short by a crash is dropped, and the file is cut back to the last
+// complete line, so the next append starts on a line of its own. Any other damage
+// sets loadErr, which refuses publishes to the topic, and the file is left as it is.
+func (b *Broker) replayJournal(t *Topic) {
+	if t.loadErr != nil {
+		return // the snapshot is unreadable; leave the journal alone
+	}
+	path := filepath.Join(b.dataDir, t.Name, journalName)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return // no journal yet
+	}
+	good := 0 // bytes up to and including the last complete line
+	added := 0
+	for len(data) > 0 {
+		i := bytes.IndexByte(data, '\n')
+		if i < 0 {
+			log.Printf("WARN topic=%s: dropping an unfinished journal line; the broker stopped during a write", t.Name)
+			if err := os.Truncate(path, int64(good)); err != nil {
+				t.loadErr = err
+				log.Printf("ERROR topic=%s: cannot cut the journal back: %v", t.Name, err)
+			}
+			break
+		}
+		var m MessageRec
+		if err := json.Unmarshal(data[:i], &m); err != nil {
+			t.loadErr = fmt.Errorf("journal line %d is damaged: %v", t.journaled+1, err)
+			log.Printf("ERROR topic=%s: %v; publishes to this topic are refused until the files are repaired", t.Name, t.loadErr)
+			return
+		}
+		data = data[i+1:]
+		good += i + 1
+		t.journaled++
+		if m.ID < t.NextID {
+			continue // the snapshot already holds this message
+		}
+		if m.ID != t.NextID {
+			t.loadErr = fmt.Errorf("journal has id %d where %d was expected", m.ID, t.NextID)
+			log.Printf("ERROR topic=%s: %v; publishes to this topic are refused until the files are repaired", t.Name, t.loadErr)
+			return
+		}
+		t.Messages = append(t.Messages, m)
+		t.NextID = m.ID + 1
+		added++
+	}
+	if added > 0 {
+		log.Printf("topic=%s: %d messages restored from the journal", t.Name, added)
+	}
+}
+
+// deliveryLoop takes the published messages, in publish order, and queues each one
+// for every subscriber of its topic. Queuing never blocks, so the order is kept and
+// no subscriber can hold up the others. Each Subscribe handler sends its own queue.
+func (b *Broker) deliveryLoop() {
+	for msg := range b.deliver {
+		b.mu.Lock()
+		t := b.topics[msg.Topic]
+		b.mu.Unlock()
+		if t == nil {
+			continue
+		}
+		t.mu.Lock()
+		subs := make([]*subscriber, 0, len(t.Subs))
+		for s := range t.Subs {
+			subs = append(subs, s)
+		}
+		t.mu.Unlock()
+		pm := toProto(msg)
+		for _, s := range subs {
+			s.push(pm)
+		}
+	}
+}
+
+// peerAddr returns the caller's address for the logs.
+func peerAddr(ctx context.Context) string {
+	if p, ok := peer.FromContext(ctx); ok {
+		return p.Addr.String()
+	}
+	return "unknown"
+}
+
+// authorize requires the token in the "authorization" metadata on every publish and
+// returns the token's publisher. With no tokens file no token can match, so every
+// publish is refused (fail closed).
+func (b *Broker) authorize(ctx context.Context, topic string) (string, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	vals := md.Get("authorization")
+	if len(vals) == 0 || strings.TrimSpace(vals[0]) == "" {
+		return "", status.Error(codes.Unauthenticated, "missing token")
+	}
+	tok := strings.TrimSpace(vals[0])
+	if strings.HasPrefix(strings.ToLower(tok), "bearer ") {
+		tok = strings.TrimSpace(tok[7:])
+	}
+	ti, readable := b.lookupToken(tok)
+	if !readable {
+		return "", status.Error(codes.Unauthenticated, "tokens file unreadable")
+	}
+	if ti == nil {
+		return "", status.Error(codes.Unauthenticated, "unknown token")
+	}
+	if !ti.Topics[topic] {
+		return "", status.Error(codes.PermissionDenied, "topic not allowed")
+	}
+	return ti.Publisher, nil
+}
+
+func (b *Broker) Publish(ctx context.Context, req *pb.PublishRequest) (*pb.PublishReply, error) {
+	client := peerAddr(ctx)
+	owner, err := b.authorize(ctx, req.Topic)
+	if err != nil {
+		log.Printf("Publish rejected topic=%s from %s: %v", req.Topic, client, err)
+		return nil, err
+	}
+	if !validTopic.MatchString(req.Topic) {
+		log.Printf("Publish rejected: invalid topic name %q from %s", req.Topic, client)
+		return nil, status.Error(codes.InvalidArgument, "invalid topic name")
+	}
+
+	t := b.topic(req.Topic)
+	if t.loadErr != nil {
+		log.Printf("Publish refused topic=%s from %s: messages.json is unreadable (%v)", req.Topic, client, t.loadErr)
+		return nil, status.Error(codes.Internal, "topic unavailable: stored messages cannot be read")
+	}
+	t.pubMu.Lock() // one publish at a time per topic: ids, the file and the delivery order agree
+	t.mu.Lock()
+	// The sender is the token's publisher; the sender field of the request is ignored.
+	msg := MessageRec{
+		ID: t.NextID, Topic: req.Topic, Sender: owner, Body: req.Body, Time: time.Now().UTC(),
+	}
+	t.Messages = append(t.Messages, msg)
+	if err := b.appendJournal(t, msg); err != nil {
+		// not saved, so not accepted: take the message back out
+		t.Messages = t.Messages[:len(t.Messages)-1]
+		t.mu.Unlock()
+		t.pubMu.Unlock()
+		log.Printf("Publish failed (not saved) topic=%s from %s: %v", req.Topic, client, err)
+		return nil, status.Error(codes.Internal, "could not save the message")
+	}
+	t.NextID++
+	t.journaled++
+	if t.journaled >= compactEvery {
+		if err := b.compact(t); err != nil {
+			// not fatal: every message is already in the journal
+			log.Printf("WARN topic=%s: snapshot not updated, journal kept: %v", req.Topic, err)
+		}
+	}
+	t.mu.Unlock()
+	b.deliver <- msg // waits here only when the deliveries are far behind
+	t.pubMu.Unlock()
+
+	log.Printf("Publish id=%d topic=%s from %s", msg.ID, msg.Topic, client)
+	return &pb.PublishReply{
+		Id: msg.ID, Topic: msg.Topic, Sender: msg.Sender, Body: msg.Body,
+		Time: timestamppb.New(msg.Time),
+	}, nil
+}
+
+func (b *Broker) Subscribe(req *pb.SubscribeRequest, stream grpc.ServerStreamingServer[pb.Message]) error {
+	client := peerAddr(stream.Context())
+	if !validTopic.MatchString(req.Topic) {
+		log.Printf("Subscribe rejected: invalid topic name %q from %s", req.Topic, client)
+		return status.Error(codes.InvalidArgument, "invalid topic name")
+	}
+	t := b.topic(req.Topic)
+	s := &subscriber{client: client, wake: make(chan struct{}, 1)}
+	t.mu.Lock()
+	t.Subs[s] = struct{}{}
+	t.mu.Unlock()
+	log.Printf("Subscriber added topic=%s %s", req.Topic, client)
+	defer func() {
+		t.mu.Lock()
+		delete(t.Subs, s)
+		t.mu.Unlock()
+		log.Printf("Subscriber gone topic=%s %s", req.Topic, client)
+	}()
+
+	// send the headers now, so the subscriber knows the stream is open before the first message
+	if err := stream.SendHeader(metadata.MD{}); err != nil {
+		return err
+	}
+	for {
+		batch := s.take()
+		if len(batch) == 0 {
+			select {
+			case <-s.wake:
+				continue
+			case <-stream.Context().Done():
+				return nil
+			}
+		}
+		for _, m := range batch {
+			// A send fails only when the client has gone or its connection is dead.
+			// Keepalive (see main) closes dead connections, so the stream is removed then.
+			if err := stream.Send(m); err != nil {
+				log.Printf("Subscriber dropped topic=%s %s: send failed: %v", req.Topic, client, err)
+				return err
+			}
+			log.Printf("Delivered id=%d topic=%s to %s", m.Id, m.Topic, client)
+		}
+	}
+}
+
+func (b *Broker) ListTopics(ctx context.Context, req *pb.ListTopicsRequest) (*pb.ListTopicsReply, error) {
+	client := peerAddr(ctx)
+	reply := &pb.ListTopicsReply{}
+	b.mu.Lock()
+	for name, t := range b.topics {
+		t.mu.Lock()
+		reply.Topics = append(reply.Topics, &pb.TopicInfo{Name: name, Size: int32(len(t.Messages))})
+		t.mu.Unlock()
+	}
+	b.mu.Unlock()
+	log.Printf("ListTopics from %s: %d topics", client, len(reply.Topics))
+	return reply, nil
+}
+
+func main() {
+	addr := flag.String("addr", ":5000", "listen address")
+	dataDir := flag.String("data", "broker-data", "data directory")
+	tokens := flag.String("tokens", "tokens.txt", "tokens file")
+	flag.Parse()
+
+	b := NewBroker(*dataDir, *tokens)
+	abs, _ := filepath.Abs(*tokens)
+	log.Printf("Tokens file: %s (read on every publish)", abs)
+	lis, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatalf("listen: %v", err)
+	}
+	srv := grpc.NewServer(grpc.KeepaliveParams(keepalive.ServerParameters{
+		Time:    30 * time.Second, // ping a silent client every 30 s
+		Timeout: 10 * time.Second, // close the connection if the ping is not answered
+	}))
+	pb.RegisterBrokerServer(srv, b)
+	log.Printf("gRPC broker listening on %s", *addr)
+	if err := srv.Serve(lis); err != nil {
+		log.Fatalf("serve: %v", err)
+	}
+}

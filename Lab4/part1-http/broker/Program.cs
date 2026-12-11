@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -8,60 +9,13 @@ using System.Text.Json;
 using System.Linq;
 using System.Threading;
 
-class SimpleRateLimiter
-{
-    private readonly int _maxTokens;
-    private readonly TimeSpan _replenishInterval;
-    private int _tokens;
-    private DateTime _lastReplenish;
-    private readonly object _lock = new();
-
-    public SimpleRateLimiter(int maxTokens, TimeSpan replenishInterval)
-    {
-        _maxTokens = maxTokens;
-        _replenishInterval = replenishInterval;
-        _tokens = maxTokens;
-        _lastReplenish = DateTime.UtcNow;
-    }
-
-    public bool TryAcquire(int tokens = 1)
-    {
-        lock (_lock)
-        {
-            Replenish();
-            if (_tokens >= tokens)
-            {
-                _tokens -= tokens;
-                return true;
-            }
-            return false;
-        }
-    }
-
-    private void Replenish()
-    {
-        var now = DateTime.UtcNow;
-        var elapsed = now - _lastReplenish;
-        if (elapsed >= _replenishInterval)
-        {
-            int periods = (int)(elapsed.TotalMilliseconds / _replenishInterval.TotalMilliseconds);
-            _tokens = Math.Min(_maxTokens, _tokens + periods * _maxTokens);
-            _lastReplenish = now;
-        }
-    }
-}
-
 class Program
 {
     static string dataDir = "broker-data";
     static readonly JsonSerializerOptions FileJson = new() { IncludeFields = true };
     static string tokensFile = "tokens.txt";
-<<<<<<< Updated upstream
-=======
     // subscriber accounts (optional extension, see Accounts.cs)
     static string subsFile = Environment.GetEnvironmentVariable("SUBSCRIBERS_FILE") ?? "subscribers.txt";
-    static bool openRegistration = false; // opt-in self-service registration
->>>>>>> Stashed changes
     static readonly object TopicsLock = new();
     static readonly Dictionary<string, Topic> Topics = new();
     static readonly BlockingCollection<DeliveryItem> DeliveryQueue = new();
@@ -73,8 +27,6 @@ class Program
     const string JournalName = "messages.journal";
     // how many journal lines build up before messages.json is rewritten and the journal emptied
     const int CompactEvery = 100;
-    // rate limiter for registration: 5 requests/second burst
-    static readonly SimpleRateLimiter RegLimiter = new(5, TimeSpan.FromSeconds(1));
 
     class Message
     {
@@ -91,6 +43,7 @@ class Program
         public List<Message> Messages = new();
         public List<Subscriber> Subscribers = new();
         public string LoadError; // set when messages.json could not be read; publishes are refused
+        public string Owner = ""; // the publisher that created the topic with "*", or "" (Accounts.cs)
         public int Journaled; // lines in the journal not yet folded into messages.json
         public object Lock = new();
     }
@@ -100,6 +53,10 @@ class Program
     {
         public string Topic;
         public string Client = "?";
+        // The newest id the topic had when this subscriber subscribed. The delivery loop
+        // does not queue a message with an id up to Skip: it was sent in the resume replay
+        // already, or it was published before the subscription.
+        public long Skip;
         public volatile bool Alive = true;
         public BlockingCollection<Outgoing> Queue = new(new ConcurrentQueue<Outgoing>());
     }
@@ -108,58 +65,77 @@ class Program
 
     static void Log(string msg) { Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] {msg}"); }
 
-    static void Main(string[] args)
+    static int Main(string[] args)
     {
-<<<<<<< Updated upstream
-        string prefix = args.Length >= 1 ? args[0] : "http://localhost:8080/";
-        if (args.Length >= 2) tokensFile = args[1]; // optional: the tokens file to use
-=======
         // "Broker admin ..." edits the tokens and accounts files and ends (see Accounts.cs)
         if (args.Length >= 1 && args[0] == "admin") return AdminCli.Run(args.Skip(1).ToArray());
-        
-        // Parse flags
-        string prefix = "http://localhost:8080/";
-        int argIndex = 0;
-        for (; argIndex < args.Length; argIndex++)
-        {
-            if (args[argIndex] == "-open-registration")
-            {
-                openRegistration = true;
-            }
-            else if (!args[argIndex].StartsWith("-"))
-            {
-                break;
-            }
-        }
-        
-        if (argIndex < args.Length) prefix = args[argIndex];
-        if (argIndex + 1 < args.Length) tokensFile = args[argIndex + 1];
-        if (argIndex + 2 < args.Length) subsFile = args[argIndex + 2];
-        
->>>>>>> Stashed changes
+        string prefix = args.Length >= 1 ? args[0] : "http://localhost:8080/";
+        if (args.Length >= 2) tokensFile = args[1]; // optional: the tokens file to use
+        if (args.Length >= 3) subsFile = args[2];   // optional: the subscriber accounts file
         if (!prefix.EndsWith("/")) prefix += "/";
-        Directory.CreateDirectory(dataDir);
-        LoadTopics();
+        try
+        {
+            Directory.CreateDirectory(dataDir);
+            LoadTopics();
+        }
+        catch (Exception e)
+        {
+            Log($"ERROR cannot use the data folder {Path.GetFullPath(dataDir)}: {e.Message}");
+            return 1;
+        }
         Log($"Tokens file: {Path.GetFullPath(tokensFile)} (read on every publish)");
-        if (openRegistration) Log("Self-service registration ENABLED");
+
+        // Start listening before anything else runs, so a wrong or busy address ends the
+        // program with a clear message instead of a stack trace.
+        listener = new HttpListener();
+        try
+        {
+            listener.Prefixes.Add(prefix);
+            listener.Start();
+        }
+        catch (ArgumentException e)
+        {
+            Log($"ERROR \"{prefix}\" is not a valid address ({e.Message}). Use a form like http://localhost:8080/ or http://+:8080/");
+            return 1;
+        }
+        catch (HttpListenerException e)
+        {
+            // 5 = access denied (Windows: a prefix other than localhost needs a URL reservation),
+            // 32 and 183 = the address is in use
+            string hint = e.ErrorCode == 5
+                ? " On Windows only localhost works without Administrator rights: start with http://localhost:8080/, or run enable-lan-http.ps1 once as Administrator."
+                : " Is another broker (or another program) already using this port?";
+            Log($"ERROR cannot listen on {prefix}: {e.Message}.{hint}");
+            return 1;
+        }
 
         // background delivery
         new Thread(DeliveryLoop) { IsBackground = true }.Start();
-
-        listener = new HttpListener();
-        listener.Prefixes.Add(prefix);
-        listener.Start();
+        // Ctrl+C: stop accepting and leave normally. Nothing is lost: each accepted message
+        // was flushed to its journal before the publish was answered.
+        Console.CancelKeyPress += (s, e) =>
+        {
+            e.Cancel = true;
+            Log("Broker stopping (Ctrl+C); every accepted message is already on disk");
+            // leave at once: HttpListener.Stop can wait on a connection that is still sending a body
+            Environment.Exit(0);
+        };
         Log($"Broker listening on {prefix}");
 
-        while (true)
+        while (listener.IsListening)
         {
             try
             {
                 var ctx = listener.GetContext();
-                new Thread(() => HandleContext(ctx)) { IsBackground = true }.Start();
+                new Thread(() => RunHandler(ctx)) { IsBackground = true }.Start();
             }
-            catch (Exception e) { Log($"Accept error: {e.Message}"); }
+            catch (Exception e)
+            {
+                if (!listener.IsListening) break; // stopped on purpose
+                Log($"Accept error: {e.Message}");
+            }
         }
+        return 0;
     }
 
     static void LoadTopics()
@@ -192,24 +168,23 @@ class Program
                     Log($"ERROR topic={topicName}: cannot read {file} ({e.Message}); publishes to this topic are refused until the file is repaired or removed");
                 }
             }
-<<<<<<< Updated upstream
-=======
-            try { Ownership.LoadOwner(dataDir, topicName); }
+            try { topic.Owner = Ownership.LoadOwner(dataDir, topicName); }
             catch (IOException e)
             {
                 topic.LoadError ??= e.Message;
                 Log($"ERROR topic={topicName}: {e.Message}; publishes to this topic are refused until the file is repaired");
             }
->>>>>>> Stashed changes
             if (topic.LoadError == null) ReplayJournal(topic);
             lock (TopicsLock) Topics[topicName] = topic;
         }
     }
 
-    // Topic names become directory names, so reject anything that could escape broker-data.
+    // Topic names become directory names, so only letters, digits, '-' and '_' are allowed
+    // (the same rule as in the Go brokers): no path separators, no dots, nothing that a
+    // file system treats in a special way.
     static bool ValidTopic(string name) =>
-        name.Length is >= 1 and <= 64 && name != "." && name != ".." &&
-        name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-' || c == '.');
+        name.Length is >= 1 and <= 64 &&
+        name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-');
 
     static Topic GetOrCreateTopic(string name)
     {
@@ -217,9 +192,9 @@ class Program
         {
             if (!Topics.TryGetValue(name, out var t))
             {
+                // the topic's folder is created when its first message is saved
                 t = new Topic { Name = name };
                 Topics[name] = t;
-                Directory.CreateDirectory(Path.Combine(dataDir, name));
             }
             return t;
         }
@@ -238,46 +213,40 @@ class Program
         return true;
     }
 
+    // The entry point of every request thread. Nothing that happens to one request, not even
+    // an exception outside HandleContext's own try block, may end the broker.
+    static void RunHandler(HttpListenerContext ctx)
+    {
+        try { HandleContext(ctx); }
+        catch (Exception e)
+        {
+            Log($"Handler error: {e.GetType().Name}: {e.Message}");
+            try { ctx.Response.Abort(); } catch { }
+        }
+    }
+
+    // The address of the client. A client that has already gone can make the lookup throw.
+    static string ClientOf(HttpListenerRequest req)
+    {
+        try { return req.RemoteEndPoint?.ToString() ?? "?"; }
+        catch { return "?"; }
+    }
+
     static void HandleContext(HttpListenerContext ctx)
     {
         var req = ctx.Request;
         var res = ctx.Response;
-        string client = req.RemoteEndPoint?.ToString() ?? "?";
+        string client = ClientOf(req);
         try
         {
             Log($"{req.HttpMethod} {req.Url.AbsolutePath} from {client}");
             string path = req.Url.AbsolutePath.TrimEnd('/');
-<<<<<<< Updated upstream
-=======
-
-            // New interactive endpoints (opt-in via -open-registration)
-            if (openRegistration && path.StartsWith("/accounts/", StringComparison.Ordinal))
-            {
-                HandleAccounts(ctx, path);
-                return;
-            }
-
-            // Subscription management endpoints (require account token, opt-in)
-            if (openRegistration && path.StartsWith("/subscriptions", StringComparison.Ordinal))
-            {
-                HandleSubscriptions(ctx, path);
-                return;
-            }
-
-            // Publisher topic entry endpoints (require publisher token, opt-in)
-            if (openRegistration && (path == "/publishers/topics" || path.StartsWith("/publishers/topics/", StringComparison.Ordinal)))
-            {
-                HandlePublisherTopics(ctx, path);
-                return;
-            }
-
             bool isList = path == "/topics";
             bool isPublish = TopicRoute(path, "/messages", out string postTopic);
             bool isStream = TopicRoute(path, "/stream", out string streamTopic);
             bool isAck = TopicRoute(path, "/ack", out string ackTopic);
->>>>>>> Stashed changes
             // GET /topics
-            if (req.HttpMethod == "GET" && path == "/topics")
+            if (req.HttpMethod == "GET" && isList)
             {
                 var list = new List<object>();
                 lock (TopicsLock)
@@ -288,18 +257,34 @@ class Program
                     }
                 }
                 WriteJson(res, 200, list);
+                Log($"200 GET /topics from {client}: {list.Count} topics");
                 return;
             }
             // POST /topics/{topic}/messages
-            if (req.HttpMethod == "POST" && TopicRoute(path, "/messages", out string postTopic))
+            if (req.HttpMethod == "POST" && isPublish)
             {
                 HandlePublish(ctx, postTopic, client);
                 return;
             }
             // GET /topics/{topic}/stream
-            if (req.HttpMethod == "GET" && TopicRoute(path, "/stream", out string streamTopic))
+            if (req.HttpMethod == "GET" && isStream)
             {
                 HandleSubscribe(ctx, streamTopic, client);
+                return;
+            }
+            // POST /topics/{topic}/ack (optional extension: subscriber accounts)
+            if (req.HttpMethod == "POST" && isAck)
+            {
+                HandleAck(ctx, ackTopic, client);
+                return;
+            }
+            if (isList || isPublish || isStream || isAck)
+            {
+                // the path exists, but not for this method
+                Log($"405 {req.HttpMethod} {req.Url.AbsolutePath} from {client}");
+                res.StatusCode = 405;
+                res.Headers["Allow"] = isPublish || isAck ? "POST" : "GET";
+                res.Close();
                 return;
             }
             Log($"404 {req.HttpMethod} {req.Url.AbsolutePath} from {client}");
@@ -324,7 +309,7 @@ class Program
         }
         // Task3: token auth. A token from the tokens file is always required. With no
         // readable tokens file every publish is refused (fail closed).
-        string? auth = req.Headers["Authorization"];
+        string auth = req.Headers["Authorization"];
         if (string.IsNullOrEmpty(auth) || !auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {
             res.StatusCode = 401;
@@ -334,7 +319,7 @@ class Program
             return;
         }
         string tok = auth.Substring("Bearer ".Length).Trim();
-        TokenInfo? tokenInfo = LookupToken(tok, out bool tokensReadable);
+        CredLine tokenInfo = Publishers.Lookup(tokensFile, tok, out bool tokensReadable, Log);
         if (!tokensReadable)
         {
             res.StatusCode = 401;
@@ -351,11 +336,12 @@ class Program
             Log($"Publish unauthorized (unknown token) {client} topic={topicName}");
             return;
         }
-        if (!tokenInfo.Topics.Contains(topicName))
+        Access access = AccessTo(tokenInfo, topicName);
+        if (access == Access.Denied)
         {
             res.StatusCode = 403;
             WriteText(res, "");
-            Log($"Publish forbidden {client} topic={topicName}");
+            Log($"Publish forbidden {client} topic={topicName} publisher={tokenInfo.Name}");
             return;
         }
         if (req.ContentLength64 > MaxBody)
@@ -366,9 +352,26 @@ class Program
             return;
         }
 
-        // read body
+        // read body: at most MaxBody bytes, also when the request has no Content-Length (chunked)
+        byte[] raw = ReadBodyWithTimeout(req, MaxBody, out bool timedOut);
+        if (timedOut)
+        {
+            // the client stopped sending: 408, and the connection is closed after the reply
+            res.StatusCode = 408;
+            res.KeepAlive = false;
+            WriteText(res, "");
+            Log($"408 body not received in time topic={topicName} from {client}");
+            return;
+        }
+        if (raw == null)
+        {
+            res.StatusCode = 413;
+            WriteText(res, "");
+            Log($"413 body too large topic={topicName} from {client}");
+            return;
+        }
         string bodyStr;
-        using (var sr = new StreamReader(req.InputStream, req.ContentEncoding ?? Encoding.UTF8))
+        using (var sr = new StreamReader(new MemoryStream(raw), req.ContentEncoding ?? Encoding.UTF8))
             bodyStr = sr.ReadToEnd();
         JsonDocument doc;
         try { doc = JsonDocument.Parse(bodyStr); }
@@ -380,22 +383,19 @@ class Program
         using (doc)
         {
             var root = doc.RootElement;
-            string sender, body;
+            string body = "";
             try
             {
                 if (root.ValueKind != JsonValueKind.Object) throw new InvalidOperationException();
-                sender = root.TryGetProperty("sender", out var s) ? s.GetString() ?? "" : "";
-                body = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
+                // GetString throws unless the field is a string (or null)
+                if (root.TryGetProperty("sender", out var s)) _ = s.GetString();
+                if (root.TryGetProperty("body", out var b)) body = b.GetString() ?? "";
             }
             catch (InvalidOperationException)
             {
                 Log($"400 malformed message from {client} topic={topicName}");
                 res.StatusCode = 400; WriteText(res, ""); return;
             }
-<<<<<<< Updated upstream
-            // The sender is the token's owner, not a client-supplied claim.
-            sender = tokenInfo.Publisher;
-=======
             if (string.IsNullOrWhiteSpace(body))
             {
                 Log($"400 message without a body from {client} topic={topicName}");
@@ -421,28 +421,9 @@ class Program
                 }
                 if (created == CreateResult.Created) Log($"Topic created topic={topicName} owner={tokenInfo.Name} from {client}");
             }
-            else
-            {
-                // For existing topics, check if publisher has entered the topic (unless they own it or have it in token list)
-                string owner = Ownership.OwnerOnDisk(dataDir, topicName);
-                bool exists = owner != "" || Ownership.FolderExists(dataDir, topicName);
-                bool hasInToken = tokenInfo.Topics.Contains(topicName);
-                if (!(hasInToken || (exists && owner == tokenInfo.Name)))
-                {
-                    // Must have entered the topic
-                    if (!Accounts.HasEnteredTopic(dataDir, tokenInfo.Name, topicName))
-                    {
-                        res.StatusCode = 403;
-                        WriteText(res, "");
-                        Log($"Publish forbidden {client} topic={topicName} publisher={tokenInfo.Name}: publisher has not entered this topic (use POST /publishers/topics/{topicName})");
-                        return;
-                    }
-                }
-            }
 
             // The sender is the token's publisher, not a client-supplied claim.
             string sender = tokenInfo.Name;
->>>>>>> Stashed changes
 
             var topic = GetOrCreateTopic(topicName);
             if (topic.LoadError != null)
@@ -493,12 +474,10 @@ class Program
             var respObj = new { id = msg.Id, topic = msg.Topic, sender = msg.Sender, body = msg.Body, time = msg.Time };
             res.StatusCode = 202;
             WriteJsonRaw(res, respObj);
-            Log($"Publish accepted id={msg.Id} topic={topicName} from {client}");
+            Log($"Publish accepted id={msg.Id} topic={topicName} publisher={msg.Sender} from {client}");
         }
     }
 
-<<<<<<< Updated upstream
-=======
     // Checks the subscriber token in an Authorization header for a topic and returns the
     // account's name. When the token is not good it answers the request (401 or 403) and
     // returns null.
@@ -612,11 +591,13 @@ class Program
         return read.Result;
     }
 
-    // What the token may do with the topic (Ownership in Accounts.cs). The owner is read from the topic's folder;
+    // What the token may do with the topic (Ownership in Accounts.cs). The owner is read from memory;
     // a topic exists when it has an owner or a folder.
     static Access AccessTo(CredLine token, string topicName)
     {
-        string owner = Ownership.OwnerOnDisk(dataDir, topicName);
+        string owner = "";
+        lock (TopicsLock)
+            if (Topics.TryGetValue(topicName, out var t)) owner = t.Owner;
         bool exists = owner != "" || Ownership.FolderExists(dataDir, topicName);
         return Ownership.Decide(token, topicName, owner, exists);
     }
@@ -629,7 +610,9 @@ class Program
     {
         lock (CreateLock)
         {
-            string owner = Ownership.OwnerOnDisk(dataDir, topicName);
+            string owner = "";
+            lock (TopicsLock)
+                if (Topics.TryGetValue(topicName, out var known)) owner = known.Owner;
             if (owner != "" || Ownership.FolderExists(dataDir, topicName))
                 return owner == publisher ? CreateResult.SameOwner : CreateResult.Taken;
             try { Ownership.Create(dataDir, topicName, publisher); }
@@ -639,7 +622,8 @@ class Program
                 Log($"Cannot create topic {topicName}: {e.Message}");
                 return CreateResult.Failed;
             }
-            GetOrCreateTopic(topicName);
+            Topic t = GetOrCreateTopic(topicName);
+            lock (TopicsLock) t.Owner = publisher;
             return CreateResult.Created;
         }
     }
@@ -657,7 +641,6 @@ class Program
         return ms.ToArray();
     }
 
->>>>>>> Stashed changes
     // One subscriber: this thread writes the subscriber's queue to the client, in order.
     // An empty line is sent when nothing has arrived for a while (a heartbeat). A failed
     // write means the client has gone, and the subscriber is removed.
@@ -669,17 +652,84 @@ class Program
             Log($"400 invalid topic name from {client}");
             res.StatusCode = 400; WriteText(res, ""); return;
         }
+        // Optional ?after=<id>: the id of the last message the subscriber has seen. The
+        // broker then sends the messages with a higher id first. Optional ?client=<name>
+        // is only used in the log.
+        string afterText = ctx.Request.QueryString["after"];
+        bool hasAfter = afterText != null;
+        long after = 0;
+        if (hasAfter && (!long.TryParse(afterText, NumberStyles.None, CultureInfo.InvariantCulture, out after) || after < 0))
+        {
+            Log($"400 invalid after={afterText} topic={topicName} from {client}");
+            res.StatusCode = 400; WriteText(res, ""); return;
+        }
+        string name = ctx.Request.QueryString["client"] ?? "";
+        if (name.Length > 64) name = name.Substring(0, 64);
+        // Optional extension: with a subscriber token the broker knows the subscriber's
+        // position, so ?after is not needed. A token that is not valid is refused.
+        string account = null;
+        string authHeader = ctx.Request.Headers["Authorization"];
+        if (!string.IsNullOrEmpty(authHeader))
+        {
+            account = AccountOf(res, authHeader, topicName, client);
+            if (account == null) return;
+        }
         var topic = GetOrCreateTopic(topicName);
+        if (account != null)
+        {
+            try { after = AccountPosition(account, topicName); } // see Positions.ContinueFrom in Accounts.cs
+            catch (IOException e)
+            {
+                Log($"500 cannot read or write the position of {account} on topic={topicName}: {e.Message}");
+                res.StatusCode = 500; WriteText(res, ""); return;
+            }
+            hasAfter = true;
+        }
+        var sub = new Subscriber { Topic = topicName, Client = client };
+        long head;
+        string resume = "no";
+        // Subscribing and taking the replay happen under one lock, so no message falls
+        // between the replay and the live messages: everything with an id up to head is
+        // in the replay (or is deliberately skipped), everything after it is queued by
+        // the delivery loop because the subscriber is already registered.
+        lock (topic.Lock)
+        {
+            head = topic.NextId - 1;
+            if (hasAfter)
+            {
+                if (after > head)
+                {
+                    Log($"WARN topic={topicName}: resume point {after} is ahead of the newest id {head} (the broker data was probably reset); sending everything");
+                    after = 0;
+                }
+                int first = topic.Messages.FindIndex(m => m.Id > after);
+                int count = 0;
+                if (first >= 0)
+                    for (int i = first; i < topic.Messages.Count; i++) { sub.Queue.Add(ToOutgoing(topic.Messages[i])); count++; }
+                resume = $"after id {after}, {count} missed messages";
+            }
+            sub.Skip = head;
+            topic.Subscribers.Add(sub);
+        }
+        Log($"Subscriber added topic={topicName} {client} client=\"{name}\" account=\"{account}\" resume={resume}");
         res.StatusCode = 200;
         res.ContentType = "application/x-ndjson";
+        // X-Last-Id is the newest id of the topic when the subscription started.
+        res.Headers["X-Last-Id"] = head.ToString(CultureInfo.InvariantCulture);
+        if (account != null)
+        {
+            // where the account continues: the messages after this id come first
+            res.Headers["X-Account"] = account;
+            res.Headers["X-Resume-After"] = after.ToString(CultureInfo.InvariantCulture);
+        }
         res.SendChunked = true;
         var stream = res.OutputStream;
-        var sub = new Subscriber { Topic = topicName, Client = client };
-        lock (topic.Lock) topic.Subscribers.Add(sub);
-        Log($"Subscriber added topic={topicName} {client}");
         try
         {
-            // send the status and headers now, so the subscriber knows it is subscribed
+            // Send the status and headers now, so the subscriber knows it is subscribed. An
+            // empty line goes first, because HttpListener on Linux holds the headers back
+            // until the first byte of the body. Subscribers skip empty lines (as for the heartbeat).
+            stream.Write(Newline, 0, Newline.Length);
             stream.Flush();
             while (sub.Alive)
             {
@@ -710,6 +760,13 @@ class Program
         }
     }
 
+    // One JSON line for a message, as it goes to a subscriber.
+    static Outgoing ToOutgoing(Message msg)
+    {
+        string line = JsonSerializer.Serialize(new { id = msg.Id, topic = msg.Topic, sender = msg.Sender, body = msg.Body, time = msg.Time }) + "\n";
+        return new Outgoing { Id = msg.Id, Data = Encoding.UTF8.GetBytes(line) };
+    }
+
     // Takes the published messages in id order and queues each one for every subscriber
     // of its topic. Queuing never blocks, so no subscriber can hold up the others.
     static void DeliveryLoop()
@@ -725,11 +782,10 @@ class Program
                 List<Subscriber> subs;
                 lock (topic.Lock) subs = new List<Subscriber>(topic.Subscribers);
                 // one JSON line per message, shared by every subscriber of the topic
-                string line = JsonSerializer.Serialize(new { id = msg.Id, topic = msg.Topic, sender = msg.Sender, body = msg.Body, time = msg.Time }) + "\n";
-                var outgoing = new Outgoing { Id = msg.Id, Data = Encoding.UTF8.GetBytes(line) };
+                var outgoing = ToOutgoing(msg);
                 foreach (var sub in subs)
                 {
-                    if (sub.Alive) sub.Queue.Add(outgoing);
+                    if (sub.Alive && msg.Id > sub.Skip) sub.Queue.Add(outgoing);
                 }
                 lock (topic.Lock) topic.Subscribers.RemoveAll(s => !s.Alive);
             }
@@ -752,8 +808,12 @@ class Program
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, "messages.json");
             string tmp = file + ".tmp";
-            string json = JsonSerializer.Serialize(topic.Messages, FileJson);
-            File.WriteAllText(tmp, json);
+            byte[] data = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(topic.Messages, FileJson));
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                fs.Write(data, 0, data.Length);
+                fs.Flush(true); // on disk before it replaces the old file
+            }
             File.Move(tmp, file, overwrite: true);
             return true;
         }
@@ -880,598 +940,8 @@ class Program
         if (added > 0) Log($"topic={topic.Name}: {added} messages restored from the journal");
     }
 
-    static readonly object tokenLock = new();
-    static string lastTokenState = "";
 
-    // Reads the tokens file on every call, so an edit takes effect at the next publish.
-    // Returns the token's entry, or null when the token is not in the file. readable is
-    // false when the file cannot be read at all. A change of the file, or of whether it
-    // can be read, is written to the log once.
-    static TokenInfo? LookupToken(string token, out bool readable)
-    {
-        string abs = Path.GetFullPath(tokensFile);
-        string text;
-        try
-        {
-            // File.ReadAllText detects the UTF-8 and UTF-16 byte order marks that Windows tools write
-            text = File.ReadAllText(tokensFile);
-        }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-        {
-            readable = false;
-            string unreadable = "unreadable:" + e.Message;
-            lock (tokenLock)
-            {
-                if (unreadable != lastTokenState)
-                {
-                    lastTokenState = unreadable;
-                    Log($"Tokens file cannot be read: {abs} ({e.Message}). Publishes are refused until it can be read.");
-                }
-            }
-            return null;
-        }
-        readable = true;
-        // one entry per line: <token> <publisher> <topic1,topic2>; any white space separates the fields
-        var seen = new HashSet<string>();
-        TokenInfo? found = null;
-        int entries = 0, skipped = 0;
-        foreach (var line in text.Split('\n'))
-        {
-            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 0) continue;
-            if (parts.Length < 3) { skipped++; continue; }
-            if (!seen.Add(parts[0])) continue; // the first line that names a token wins
-            entries++;
-            if (parts[0] == token)
-                found = new TokenInfo { Publisher = parts[1], Topics = new List<string>(parts[2].Split(',')) };
-        }
-        string loaded = "loaded:" + text;
-        lock (tokenLock)
-        {
-            if (loaded != lastTokenState)
-            {
-                lastTokenState = loaded;
-                Log($"Tokens file loaded: {abs} ({entries} tokens, {skipped} lines skipped)");
-            }
-        }
-        return found;
-    }
-
-    class TokenInfo { public string Publisher; public List<string> Topics; }
-
-    // --- Account registration and login (opt-in via -open-registration) ---
-
-static void HandleAccounts(HttpListenerContext ctx, string path)
-{
-    var req = ctx.Request;
-    var res = ctx.Response;
-    string client = ClientOf(req);
-
-    // Rate limiting
-    if (!RegLimiter.TryAcquire(1))
-    {
-        res.StatusCode = 429;
-        res.Headers["Retry-After"] = "1";
-        WriteText(res, "");
-        Log($"429 registration rate limited from {client}");
-        return;
-    }
-
-    string rest = path.Substring("/accounts/".Length);
-    if (req.HttpMethod == "POST" && rest == "subscribers")
-    {
-        RegisterAccount(ctx, true);
-    }
-    else if (req.HttpMethod == "POST" && rest == "publishers")
-    {
-        RegisterAccount(ctx, false);
-    }
-    else if (req.HttpMethod == "POST" && rest == "login")
-    {
-        LoginAccount(ctx); // Unified login for both subscriber and publisher tokens
-    }
-    else if (req.HttpMethod == "POST" && rest == "subscribers/login")
-    {
-        LoginSubscriber(ctx);
-    }
-    else if (req.HttpMethod == "POST" && rest == "publishers/login")
-    {
-        LoginPublisher(ctx);
-    }
-    else
-    {
-        res.StatusCode = 404;
-        WriteText(res, "");
-    }
-}
-
-static void RegisterAccount(HttpListenerContext ctx, bool isSubscriber)
-{
-    var req = ctx.Request;
-    var res = ctx.Response;
-    string client = ClientOf(req);
-
-    string bodyStr;
-    using (var sr = new StreamReader(req.InputStream, req.ContentEncoding ?? Encoding.UTF8))
-        bodyStr = sr.ReadToEnd();
-
-    JsonDocument doc;
-    try { doc = JsonDocument.Parse(bodyStr); }
-    catch
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-
-    if (!doc.RootElement.TryGetProperty("password", out var pwdProp) || pwdProp.ValueKind != JsonValueKind.String)
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-    string password = pwdProp.GetString() ?? "";
-    if (string.IsNullOrWhiteSpace(password))
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-
-    var topics = new List<string>();
-    if (doc.RootElement.TryGetProperty("topics", out var tp) && tp.ValueKind == JsonValueKind.String)
-    {
-        string topicsStr = tp.GetString() ?? "";
-        if (!string.IsNullOrWhiteSpace(topicsStr))
-        {
-            foreach (var t in topicsStr.Split(','))
-            {
-                string topic = t.Trim();
-                if (topic == "*")
-                {
-                    if (isSubscriber)
-                    {
-                        topics.Add("*"); // wildcard for subscriber
-                    }
-                    else
-                    {
-                        topics.Add("*"); // for publishers, * means can create
-                    }
-                    continue;
-                }
-                if (!ValidTopic(topic))
-                {
-                    res.StatusCode = 400; WriteText(res, ""); return;
-                }
-                topics.Add(topic);
-            }
-        }
-    }
-
-    try
-    {
-        string token, identity;
-        if (isSubscriber)
-        {
-            (token, identity) = Accounts.RegisterSubscriber(subsFile, password, topics, Log);
-        }
-        else
-        {
-            (token, identity) = Accounts.RegisterPublisher(tokensFile, password, topics, Log);
-        }
-        WriteJson(res, 201, new { token, identity });
-        Log($"Registered {(isSubscriber ? "subscriber" : "publisher")} identity={identity} from {client}");
-    }
-    catch (Exception e)
-    {
-        Log($"Registration error: {e.Message}");
-        res.StatusCode = 500; WriteText(res, "");
-    }
-}
-
-static void LoginSubscriber(HttpListenerContext ctx)
-{
-    var req = ctx.Request;
-    var res = ctx.Response;
-    string client = ClientOf(req);
-
-    string bodyStr;
-    using (var sr = new StreamReader(req.InputStream, req.ContentEncoding ?? Encoding.UTF8))
-        bodyStr = sr.ReadToEnd();
-
-    JsonDocument doc;
-    try { doc = JsonDocument.Parse(bodyStr); }
-    catch
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-
-    if (!doc.RootElement.TryGetProperty("token", out var tokProp) || tokProp.ValueKind != JsonValueKind.String)
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-    string tok = tokProp.GetString() ?? "";
-    tok = tok.Trim();
-    if (string.IsNullOrEmpty(tok))
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-
-    var (identity, name, topics, _) = Accounts.LoginSubscriber(subsFile, tok, out bool readable, Log);
-    if (!readable)
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-    if (identity == null)
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-
-    WriteJson(res, 200, new
-    {
-        type = "subscriber",
-        identity = identity,
-        name = name,
-        topics = topics,
-        canCreate = false
-    });
-}
-
-static void LoginPublisher(HttpListenerContext ctx)
-{
-    var req = ctx.Request;
-    var res = ctx.Response;
-    string client = ClientOf(req);
-
-    string bodyStr;
-    using (var sr = new StreamReader(req.InputStream, req.ContentEncoding ?? Encoding.UTF8))
-        bodyStr = sr.ReadToEnd();
-
-    JsonDocument doc;
-    try { doc = JsonDocument.Parse(bodyStr); }
-    catch
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-
-    if (!doc.RootElement.TryGetProperty("token", out var tokProp) || tokProp.ValueKind != JsonValueKind.String)
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-    string tok = tokProp.GetString() ?? "";
-    tok = tok.Trim();
-    if (string.IsNullOrEmpty(tok))
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-
-    var (identity, name, topics, canCreate) = Accounts.LoginPublisher(tokensFile, tok, out bool readable, Log);
-    if (!readable)
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-    if (identity == null)
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-
-    WriteJson(res, 200, new
-    {
-        type = "publisher",
-        identity = identity,
-        name = name,
-        topics = topics,
-        canCreate = canCreate
-    });
-}
-
-static void LoginAccount(HttpListenerContext ctx)
-{
-    var req = ctx.Request;
-    var res = ctx.Response;
-    string client = ClientOf(req);
-
-    string bodyStr;
-    using (var sr = new StreamReader(req.InputStream, req.ContentEncoding ?? Encoding.UTF8))
-        bodyStr = sr.ReadToEnd();
-
-    JsonDocument doc;
-    try { doc = JsonDocument.Parse(bodyStr); }
-    catch
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-
-    if (!doc.RootElement.TryGetProperty("token", out var tokProp) || tokProp.ValueKind != JsonValueKind.String)
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-    string tok = tokProp.GetString() ?? "";
-    tok = tok.Trim();
-    if (string.IsNullOrEmpty(tok))
-    {
-        res.StatusCode = 400; WriteText(res, ""); return;
-    }
-
-    // Try as publisher token first
-    var (pubIdentity, pubName, pubTopics, pubCanCreate) = Accounts.LoginPublisher(tokensFile, tok, out bool readable, Log);
-    if (readable && pubIdentity != null)
-    {
-        WriteJson(res, 200, new
-        {
-            type = "publisher",
-            identity = pubIdentity,
-            name = pubName,
-            topics = pubTopics,
-            canCreate = pubCanCreate
-        });
-        return;
-    }
-
-    // Try as subscriber account
-    var (subIdentity, subName, subTopics, _) = Accounts.LoginSubscriber(subsFile, tok, out readable, Log);
-    if (!readable)
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-    if (subIdentity == null)
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-
-    WriteJson(res, 200, new
-    {
-        type = "subscriber",
-        identity = subIdentity,
-        name = subName,
-        topics = subTopics,
-        canCreate = false
-    });
-}
-
-// --- Subscription management (subscriber side) ---
-
-static void HandleSubscriptions(HttpListenerContext ctx, string path)
-{
-    var req = ctx.Request;
-    var res = ctx.Response;
-    string client = ClientOf(req);
-
-    string auth = req.Headers["Authorization"];
-    if (string.IsNullOrEmpty(auth) || !auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-    string tok = auth.Substring("Bearer ".Length).Trim();
-
-    // Verify account token
-    var (identity, name, grantedTopicsStr, _) = Accounts.LoginSubscriber(subsFile, tok, out bool readable, Log);
-    if (!readable)
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-    if (identity == null)
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-    string account = identity;
-
-    // Parse granted topics string: "*" means wildcard (null), otherwise comma-separated list
-    List<string> grantedTopics = null;
-    if (grantedTopicsStr != "*" && !string.IsNullOrEmpty(grantedTopicsStr))
-    {
-        grantedTopics = grantedTopicsStr.Split(',').ToList();
-    }
-
-    string rest = path.Substring("/subscriptions".Length);
-    if (req.HttpMethod == "GET" && (rest == "" || rest == "/"))
-    {
-        ListSubscriptions(res, account, grantedTopics);
-    }
-    else if (req.HttpMethod == "PUT" && rest.StartsWith("/"))
-    {
-        string topic = rest.Substring(1);
-        if (!ValidTopic(topic)) { res.StatusCode = 400; WriteText(res, ""); return; }
-        SubscribeAccount(res, account, topic, grantedTopics);
-    }
-    else if (req.HttpMethod == "DELETE" && rest.StartsWith("/"))
-    {
-        string topic = rest.Substring(1);
-        if (!ValidTopic(topic)) { res.StatusCode = 400; WriteText(res, ""); return; }
-        UnsubscribeAccount(res, account, topic);
-    }
-    else
-    {
-        res.StatusCode = 404; WriteText(res, "");
-    }
-}
-
-static void ListSubscriptions(HttpListenerResponse res, string account, List<string> grantedTopics)
-{
-    var topics = Accounts.ListSubscriptions(dataDir, account);
-    if (topics.Count == 0)
-    {
-        // If no explicit subscriptions yet, check if account has wildcard access
-        if (grantedTopics == null)
-        {
-            // Wildcard account - list all broker topics
-            lock (TopicsLock) foreach (var name in Topics.Keys) topics.Add(name);
-        }
-        else
-        {
-            // Limited account with no explicit subscriptions - return empty list
-            // (could also return granted topics as available to subscribe)
-        }
-    }
-    topics.Sort(StringComparer.Ordinal);
-    WriteJson(res, 200, new { topics, identity = account });
-}
-
-static void SubscribeAccount(HttpListenerResponse res, string account, string topic, List<string> grantedTopics)
-{
-    // Check if topic is in granted topics (or wildcard)
-    if (grantedTopics != null && !grantedTopics.Contains(topic))
-    {
-        res.StatusCode = 403; WriteText(res, "");
-        Log($"403 account {account} may not subscribe to topic={topic} (not in grant list)");
-        return;
-    }
-
-    // Add to account's active subscriptions
-    bool added = Accounts.SubscribeAccount(dataDir, account, topic);
-    if (!added)
-    {
-        WriteJson(res, 200, new { status = "already subscribed", topic }); return;
-    }
-
-    WriteJson(res, 201, new { status = "subscribed", topic });
-    Log($"Account {account} subscribed to topic={topic}");
-}
-
-static void UnsubscribeAccount(HttpListenerResponse res, string account, string topic)
-{
-    bool removed = Accounts.UnsubscribeAccount(dataDir, account, topic);
-    if (!removed)
-    {
-        res.StatusCode = 404; WriteText(res, ""); return;
-    }
-
-    WriteJson(res, 200, new { status = "unsubscribed", topic });
-    Log($"Account {account} unsubscribed from topic={topic} (position kept)");
-}
-
-// --- Publisher topic entry management ---
-
-static void HandlePublisherTopics(HttpListenerContext ctx, string path)
-{
-    var req = ctx.Request;
-    var res = ctx.Response;
-    string client = ClientOf(req);
-
-    string auth = req.Headers["Authorization"];
-    if (string.IsNullOrEmpty(auth) || !auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-    string tok = auth.Substring("Bearer ".Length).Trim();
-
-    var (identity, name, grantedTopicsStr, canCreate) = Accounts.LoginPublisher(tokensFile, tok, out bool readable, Log);
-    if (!readable)
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-    if (identity == null)
-    {
-        res.StatusCode = 401;
-        res.Headers["WWW-Authenticate"] = "Bearer";
-        WriteText(res, ""); return;
-    }
-
-    // Parse granted topics string: comma-separated list (may include "*")
-    List<string> grantedTopics = new List<string>();
-    if (!string.IsNullOrEmpty(grantedTopicsStr))
-    {
-        grantedTopics = grantedTopicsStr.Split(',').ToList();
-    }
-
-    string rest;
-    string topic;
-    if (path == "/publishers/topics")
-    {
-        rest = "";
-        topic = "";
-    }
-    else
-    {
-        rest = path.Substring("/publishers/topics/".Length);
-        topic = rest;
-    }
-
-    if (req.HttpMethod == "POST" && !string.IsNullOrEmpty(topic))
-    {
-        if (!ValidTopic(topic)) { res.StatusCode = 400; WriteText(res, ""); return; }
-        EnterTopic(res, identity, name, topic, grantedTopics, canCreate);
-    }
-    else if (req.HttpMethod == "DELETE" && !string.IsNullOrEmpty(topic))
-    {
-        if (!ValidTopic(topic)) { res.StatusCode = 400; WriteText(res, ""); return; }
-        LeaveTopic(res, identity, name, topic);
-    }
-    else if (req.HttpMethod == "GET" && (rest == "" || rest == "/"))
-    {
-        ListEnteredTopics(res, identity);
-    }
-    else
-    {
-        res.StatusCode = 405; WriteText(res, "");
-    }
-}
-
-static void ListEnteredTopics(HttpListenerResponse res, string identity)
-{
-    var topics = Accounts.ListEnteredTopics(dataDir, identity);
-    WriteJson(res, 200, new { topics, identity });
-}
-
-static void EnterTopic(HttpListenerResponse res, string identity, string name, string topic, List<string> grantedTopics, bool canCreate)
-{
-    // Check if publisher is allowed: topic in token's list, or *, or owns it
-    bool allowed = grantedTopics.Contains(topic) || canCreate;
-    if (!allowed)
-    {
-        string owner = Ownership.OwnerOnDisk(dataDir, topic);
-        bool exists = owner != "" || Ownership.FolderExists(dataDir, topic);
-        if (exists && owner == name) allowed = true;
-    }
-    if (!allowed)
-    {
-        res.StatusCode = 403; WriteText(res, "");
-        Log($"403 publisher {name} may not enter topic={topic}");
-        return;
-    }
-
-    // Track entered topics
-    bool added = Accounts.EnterTopic(dataDir, identity, topic);
-    if (!added)
-    {
-        WriteJson(res, 200, new { status = "already entered", topic }); return;
-    }
-
-    // If this is a new topic (doesn't exist), the publisher becomes the owner on first publish
-    // The ownership is created in HandlePublish when Access.Create is returned
-    WriteJson(res, 201, new { status = "entered", topic });
-    Log($"Publisher {name} entered topic={topic}");
-}
-
-static void LeaveTopic(HttpListenerResponse res, string identity, string name, string topic)
-{
-    bool removed = Accounts.LeaveTopic(dataDir, identity, topic);
-    if (!removed)
-    {
-        res.StatusCode = 404; WriteText(res, ""); return;
-    }
-
-    WriteJson(res, 200, new { status = "left", topic });
-    Log($"Publisher {name} left topic={topic}");
-}
-
-static void WriteJson(HttpListenerResponse res, int status, object obj)
+    static void WriteJson(HttpListenerResponse res, int status, object obj)
     {
         res.StatusCode = status;
         res.ContentType = "application/json";
