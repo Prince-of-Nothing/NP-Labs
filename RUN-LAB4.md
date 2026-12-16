@@ -114,6 +114,30 @@ its path with `-d`, and its accounts and messages are imported into `lab4.db` th
 An HTTP broker answers only to the name it listens on. With the default `localhost`, use
 `-b http://localhost:8080`, not `127.0.0.1`.
 
+## Through SSH, to a broker on another computer
+
+If the broker runs on another computer that accepts SSH, `connect.cmd` (Windows) or `./connect.sh` (Linux, macOS,
+Git Bash) opens an SSH session that forwards the broker's port to this computer. The subscriber and the publisher
+then find the broker at `localhost`, as if it ran here, so no broker address is needed. Once, on Linux or macOS:
+`chmod +x connect.sh`.
+
+1. On the broker computer an SSH server must run. On Windows, install the OpenSSH Server feature as Administrator
+   (`Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0`), then `Start-Service sshd`. On Debian or Ubuntu,
+   `sudo apt install openssh-server`. On macOS, turn on Remote Login in System Settings, General, Sharing. The broker
+   must run there too: `run-lab4.cmd broker` or `./run-lab4.sh broker`. Its default address is enough, because the
+   SSH session reaches it from the broker computer itself.
+2. On this computer, run `connect.cmd` or `./connect.sh`. It asks for the broker computer's address, your SSH user
+   name there (Enter for the name used on this computer), the SSH port (Enter for 22), and the broker to reach: 1 for
+   http (port 8080), 2 for grpc (port 5000), 3 for both (Enter).
+3. Leave the SSH window open. In another window on this computer, start a client as above. If it says that no broker
+   answers, type `/port 8080` (or `/port 5000` for grpc) at its prompt.
+4. Type `exit` in the SSH window to close the connection. The forwarding ends with it.
+
+The first time, SSH asks you to confirm the broker computer's key (type `yes`), then asks for the password, unless
+you use a key. The script checks that the ssh client is installed (it says how to install it if not) and that the
+ports are free on this computer: a broker started here on 8080 or 5000 must be stopped first. It changes no
+settings on either computer.
+
 ## When something does not start
 
 - `already in use`: another broker has the port. Stop it (Ctrl+C in its window), or use `-a` with another port.
@@ -128,6 +152,7 @@ An HTTP broker answers only to the name it listens on. With the default `localho
 
 ## Files
 
+- `connect.cmd` and `connect.sh`: the SSH connection to a broker on another computer (section above).
 - `Lab4/part1-http` and `Lab4/part2-grpc`: the brokers (C#) and the clients (Go). The prompt the clients share is
   in `go/internal/lab`.
 - The contract of the lab is unchanged. The account calls are added beside it; `Lab4/part2-grpc/proto/broker.proto`
