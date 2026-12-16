@@ -9,8 +9,10 @@
 # same accounts, topics and messages. The subscriber and the publisher find the broker that is running, HTTP
 # or gRPC. ".\run-lab4.ps1 <command> --help" lists the options. The first run of a command builds the program
 # it needs into dist\windows-<processor>: the clients need Go 1.26 or later, the broker needs the .NET SDK 10.
-# In a console the broker asks for its protocol and port, unless -p and -a are given. The clients ask nothing:
-# when no broker answers, the prompt still starts, and /port N at the prompt sets the port of the broker.
+# In a console the runner asks step by step. With no command it asks which program to run; the broker asks its
+# protocol and port (unless -p and -a are given); a client asks the protocol and the port of its broker (unless -b
+# is given). Redirected input (a script, a pipe) gets no questions and the defaults. When no broker answers, the
+# client's prompt still starts, and /port N at the prompt sets the port of the broker.
 # The options are read from $args, so no parameter block is declared here (run-lab4.cmd passes everything through).
 
 $Repo = $PSScriptRoot
@@ -31,6 +33,7 @@ Lab 4 runner: three commands.
   .\run-lab4.ps1 publisher    [-b BROKER] [-p http|grpc]
 
   .\run-lab4.ps1 <command> --help    the options of one command, with their defaults
+  .\run-lab4.ps1                     in a console: asks step by step what to run
 '@ | Write-Host
 }
 
@@ -110,6 +113,32 @@ function Test-Port([string]$text) {
     return ([int]::TryParse($text, [ref]$port) -and $port -ge 1 -and $port -le 65535)
 }
 
+# Asks step by step which program to run, until the answer is broker, subscriber or publisher (or quit).
+function Read-Command {
+    Say 'Lab 4 runner. What do you want to start?'
+    Say '  1) broker     the broker: the server, in this window until Ctrl+C'
+    Say '  2) subscriber a prompt for a subscriber: it receives the messages of topics'
+    Say '  3) publisher  a prompt for a publisher: it publishes messages to topics'
+    Say '   h) help      show this list again'
+    Say '   q) quit      stop'
+    while ($true) {
+        $answer = (Read-Host 'Type 1, 2, 3, h or q').Trim().ToLower()
+        if ($answer -in '1', 'broker') { return 'broker' }
+        if ($answer -in '2', 'subscriber') { return 'subscriber' }
+        if ($answer -in '3', 'publisher') { return 'publisher' }
+        if ($answer -in 'h', 'help') {
+            Say '  1) broker     the broker: the server, in this window until Ctrl+C'
+            Say '  2) subscriber a prompt for a subscriber: it receives the messages of topics'
+            Say '  3) publisher  a prompt for a publisher: it publishes messages to topics'
+            Say '   h) help      show this list again'
+            Say '   q) quit      stop'
+            continue
+        }
+        if ($answer -in 'quit', 'exit', 'q') { exit 0 }
+        Say "  '$answer' is not a choice here: type 1, 2, 3, h or q"
+    }
+}
+
 # Reads the options of one command. Returns a hashtable with Proto, Addr, Data and Broker. For a client, Proto is
 # '' unless -p is given, and Broker is one address, or the two default addresses (HTTP first, then gRPC).
 function Parse-Options([string]$command, [object[]]$options) {
@@ -153,6 +182,21 @@ function Parse-Options([string]$command, [object[]]$options) {
             if ($answer -eq '') { $answer = $portDefault }
             if (-not (Test-Port $answer)) { Die "the port must be a number from 1 to 65535, not '$answer'" }
             if ($values.Proto -eq 'grpc') { $values.Addr = "0.0.0.0:$answer" } else { $values.Addr = "localhost:$answer" }
+        }
+    }
+    # In a console a client asks step by step for its broker, unless -b is given: the protocol, then the port.
+    # Redirected input gets no questions.
+    if ($command -ne 'broker' -and $values.Broker -eq '' -and (-not [Console]::IsInputRedirected)) {
+        if ($values.Proto -eq '') {
+            $answer = (Read-Host 'Protocol of the broker: auto, http or grpc [auto]').Trim().ToLower()
+            if ($answer -eq '') { $answer = 'auto' }
+            if ($answer -notin 'auto', 'http', 'grpc') { Die "the protocol must be auto, http or grpc, not '$answer'" }
+            if ($answer -ne 'auto') { $values.Proto = $answer }
+        }
+        $answer = (Read-Host 'Port of the broker, or Enter to look at 8080 and then 5000').Trim()
+        if ($answer -ne '') {
+            if (-not (Test-Port $answer)) { Die "the port must be a number from 1 to 65535, not '$answer'" }
+            $values.Broker = "localhost:$answer"
         }
     }
     if ($values.Data -eq '') { $values.Data = Join-Path $HOME 'lab4-data' }
@@ -257,17 +301,23 @@ function Invoke-Program([string]$exe, [object[]]$list) {
     exit $process.ExitCode
 }
 
-if ($args.Count -eq 0 -or $args[0] -in '-h', '--help', 'help') {
-    Show-Usage
-    exit 0
+# With no arguments in a console the runner asks step by step what to run. Redirected input gets the usage.
+if ($args.Count -eq 0 -and -not [Console]::IsInputRedirected) {
+    $command = Read-Command
+    $rest = @()
+} else {
+    if ($args.Count -eq 0 -or $args[0] -in '-h', '--help', 'help') {
+        Show-Usage
+        exit 0
+    }
+    $command = [string]$args[0]
+    $rest = @()
+    if ($args.Count -gt 1) { $rest = @($args[1..($args.Count - 1)]) }
 }
-$command = [string]$args[0]
 if ($command -notin 'broker', 'subscriber', 'publisher') {
     Show-Usage
     Die "unknown command '$command': use broker, subscriber or publisher"
 }
-$rest = @()
-if ($args.Count -gt 1) { $rest = @($args[1..($args.Count - 1)]) }
 
 $options = Parse-Options $command $rest
 $processor = Get-Processor

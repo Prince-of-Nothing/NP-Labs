@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,7 +44,13 @@ func Connect(addresses []string) (Backend, string, error) {
 			}
 		}
 	}
-	return nil, "", fmt.Errorf("no broker answers at %s: start one with run-lab4 broker http or grpc, or give its address", strings.Join(addresses, ", "))
+	return nil, "", fmt.Errorf("no broker answers at %s", strings.Join(addresses, ", "))
+}
+
+// ValidPort reports whether text is a port number from 1 to 65535.
+func ValidPort(text string) bool {
+	port, err := strconv.Atoi(text)
+	return err == nil && port >= 1 && port <= 65535
 }
 
 // probeHTTP reports whether an HTTP broker answers GET /topics with a JSON list.
