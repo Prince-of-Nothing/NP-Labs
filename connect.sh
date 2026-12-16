@@ -1,24 +1,19 @@
 #!/usr/bin/env bash
-# Connect this computer to a Lab 4 broker that runs on another computer, over SSH.
+# connect.sh: run this on the other computer (Linux, macOS, or Git Bash on Windows). It connects to the Lab 4 broker
+# on the broker computer over SSH, and forwards the broker's ports to this computer. The connection line comes from
+# connect.cmd, which runs on the broker computer.
 #
-#   ./connect.sh
+#   ./connect.sh                            asks you to paste the connection line
+#   ./connect.sh ann@192.168.1.20:22        uses the line given here
+#   ./connect.sh lab4-connect-info.txt      uses the line saved in a file (copy that file from the broker computer)
 #
-# It asks for the broker computer's address, your SSH user name there, the SSH port and the broker to reach
-# (http, grpc or both). Then it opens an SSH session that forwards the broker's port to this computer (ssh -L).
-# While the session is open, run-lab4.sh subscriber and publisher find the broker at localhost, as if it ran here.
-# The broker computer needs an SSH server running; see RUN-LAB4.md.
+# After that it asks only for the Windows password of that account. The connection stays open until you type exit.
+# In another window, run-lab4.sh subscriber or publisher finds the broker at localhost.
 
 set -u
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ERROR %s\n' "$*" >&2; exit 1; }
-
-# ask <question>: prints the question and reads one line into ANSWER (empty for Enter).
-ask() {
-  printf '%s' "$1"
-  ANSWER=""
-  IFS= read -r ANSWER || die "no answer; nothing was connected"
-}
 
 # valid_port <text>: true for a number from 1 to 65535.
 valid_port() {
@@ -42,6 +37,26 @@ ssh_hint() {
   esac
 }
 
+# trim <text>: prints the text without carriage returns and without spaces at either end.
+trim() {
+  local t="${1//$'\r'/}"
+  t="${t#"${t%%[![:space:]]*}"}"
+  t="${t%"${t##*[![:space:]]}"}"
+  printf '%s' "$t"
+}
+
+# line_from_file <file>: prints the first line that is neither empty nor a comment (#).
+line_from_file() {
+  local raw line
+  while IFS= read -r raw || [ -n "$raw" ]; do
+    line="$(trim "$raw")"
+    case "$line" in ''|'#'*) continue ;; esac
+    printf '%s' "$line"
+    return 0
+  done < "$1"
+  return 1
+}
+
 main() {
   if ! command -v ssh >/dev/null 2>&1; then
     say "The ssh client is not installed on this computer. Install it, then run this again:"
@@ -49,55 +64,53 @@ main() {
     exit 1
   fi
 
-  ask "Broker computer, host name or IP address (for example 192.168.1.20): "
-  HOST="$ANSWER"
-  case "$HOST" in ""|-*|*[[:space:]]*) die "type the host name or IP address of the broker computer, without spaces" ;; esac
+  local input
+  if [ $# -eq 0 ]; then
+    printf '%s' "Paste the connection line from the broker computer: "
+    IFS= read -r input || die "no connection line was given"
+  elif [ -f "$1" ]; then
+    input="$(line_from_file "$1")" || die "no connection line in '$1'"
+  else
+    input="$*"
+  fi
+  local line
+  line="$(trim "$input")"
+  [ -n "$line" ] || die "no connection line was given"
 
-  ask "SSH user name on the broker computer (Enter for the name used on this computer): "
-  SSH_USER="$ANSWER"
-  case "$SSH_USER" in *[[:space:]]*) die "the user name must not contain spaces" ;; esac
-  TARGET="$HOST"
-  [ -n "$SSH_USER" ] && TARGET="$SSH_USER@$HOST"
-
-  ask "SSH port on the broker computer [22]: "
-  SSH_PORT="${ANSWER:-22}"
-  valid_port "$SSH_PORT" || die "the SSH port must be a number from 1 to 65535, not '$SSH_PORT'"
-
-  ask "Broker to reach: 1 http (port 8080), 2 grpc (port 5000), 3 both [3]: "
-  case "$(printf '%s' "$ANSWER" | tr -d ' \t\r' | tr '[:upper:]' '[:lower:]')" in
-    ""|3|both) PORTS="8080 5000" ;;
-    1|http) PORTS="8080" ;;
-    2|grpc) PORTS="5000" ;;
-    *) die "answer 1, 2 or 3, not '$ANSWER'" ;;
+  # The line is name@address:port. The name may contain spaces; the last @ and the last : separate the parts.
+  case "$line" in
+    *@*:*) ;;
+    *) die "the connection line looks like ann@192.168.1.20:22, not '$line'" ;;
   esac
+  SSH_USER="${line%@*}"
+  local rest="${line##*@}"
+  SSH_HOST="${rest%:*}"
+  SSH_PORT="${rest##*:}"
+  case "$SSH_USER" in ""|-*) die "the name before the @ is missing or not valid" ;; esac
+  case "$SSH_HOST" in ""|-*|*:*|*[[:space:]]*) die "the address in the connection line is not valid: '$SSH_HOST'" ;; esac
+  valid_port "$SSH_PORT" || die "the port in the connection line must be a number from 1 to 65535"
 
   # A port that this computer already uses (for example a broker started here) would stop the forwarding.
-  busy=""
-  for p in $PORTS; do
+  local busy="" p
+  for p in 8080 5000; do
     port_busy "$p" && busy="$busy $p"
   done
   if [ -n "$busy" ]; then
     say "WARNING: something on this computer already uses port$busy, for example a broker started here."
-    say "The connection needs the port free. Stop that program, or choose the other broker, then run this again."
+    say "The connection needs these ports for the broker on the other computer. Stop that program, then run this again."
     exit 1
   fi
 
-  # The session forwards each port: localhost:PORT here goes to port PORT on the broker computer.
-  set -- -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -p "$SSH_PORT"
-  for p in $PORTS; do set -- "$@" -L "$p:localhost:$p"; done
-
   say ""
-  say "Connecting to $TARGET (SSH port $SSH_PORT). This computer's localhost forwards to the broker computer:"
-  for p in $PORTS; do say "  localhost:$p  is port $p on the broker computer"; done
+  say "Connecting to $SSH_USER@$SSH_HOST (SSH port $SSH_PORT). The broker's ports are forwarded to this computer."
+  say "Type the Windows password of $SSH_USER when asked. Then leave this window open."
+  say "The broker must run on the broker computer (connect.cmd there says whether it does)."
+  say "In another window here, from the repository folder: ./run-lab4.sh subscriber   (or publisher)"
+  say "The first time, this computer saves the broker's key without asking. Type exit here to disconnect."
   say ""
-  say "Leave this window open. The first time, SSH asks you to confirm the broker computer's key: type yes."
-  say "Then, in other windows on this computer:"
-  say "  1. On the broker computer, start the broker: ./run-lab4.sh broker (or run-lab4.cmd broker)."
-  say "  2. Here: ./run-lab4.sh subscriber (or publisher). If it says no broker answers, type /port 8080"
-  say "     (or /port 5000 for grpc) at its prompt."
-  say "  3. Type exit in this window to close the connection."
-  say ""
-  exec ssh "$@" "$TARGET"
+  exec ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
+    -o StrictHostKeyChecking=accept-new -p "$SSH_PORT" \
+    -L 8080:localhost:8080 -L 5000:localhost:5000 "$SSH_USER@$SSH_HOST"
 }
 
 main "$@"

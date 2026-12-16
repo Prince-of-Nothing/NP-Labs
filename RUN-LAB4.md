@@ -116,27 +116,36 @@ An HTTP broker answers only to the name it listens on. With the default `localho
 
 ## Through SSH, to a broker on another computer
 
-If the broker runs on another computer that accepts SSH, `connect.cmd` (Windows) or `./connect.sh` (Linux, macOS,
-Git Bash) opens an SSH session that forwards the broker's port to this computer. The subscriber and the publisher
-then find the broker at `localhost`, as if it ran here, so no broker address is needed. Once, on Linux or macOS:
-`chmod +x connect.sh`.
+Two scripts connect a computer to a broker that runs on another computer. You start on the broker computer:
+`connect.cmd` there collects what the other computer needs and prints one line. Then `connect.sh` on the other
+computer uses that line, so you type only the password.
 
-1. On the broker computer an SSH server must run. On Windows, install the OpenSSH Server feature as Administrator
-   (`Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0`), then `Start-Service sshd`. On Debian or Ubuntu,
-   `sudo apt install openssh-server`. On macOS, turn on Remote Login in System Settings, General, Sharing. The broker
-   must run there too: `run-lab4.cmd broker` or `./run-lab4.sh broker`. Its default address is enough, because the
-   SSH session reaches it from the broker computer itself.
-2. On this computer, run `connect.cmd` or `./connect.sh`. It asks for the broker computer's address, your SSH user
-   name there (Enter for the name used on this computer), the SSH port (Enter for 22), and the broker to reach: 1 for
-   http (port 8080), 2 for grpc (port 5000), 3 for both (Enter).
-3. Leave the SSH window open. In another window on this computer, start a client as above. If it says that no broker
-   answers, type `/port 8080` (or `/port 5000` for grpc) at its prompt.
-4. Type `exit` in the SSH window to close the connection. The forwarding ends with it.
+On the broker computer (Windows):
 
-The first time, SSH asks you to confirm the broker computer's key (type `yes`), then asks for the password, unless
-you use a key. The script checks that the ssh client is installed (it says how to install it if not) and that the
-ports are free on this computer: a broker started here on 8080 or 5000 must be stopped first. It changes no
-settings on either computer.
+1. Start the broker: `run-lab4.cmd broker`, in its own window. Keep it open. Its default address is enough.
+2. In another window, run `connect.cmd`. The first time, right-click it and choose Run as administrator: it installs
+   the SSH server if needed, opens port 22 in the firewall and starts the server. Without administrator rights it
+   only reports what is missing.
+3. It prints one line, for example `ann@192.168.1.20:22`. The line is also saved in `lab4-connect-info.txt` in your
+   user folder (`%USERPROFILE%`).
+
+On the other computer (Linux, macOS, or Git Bash on Windows), in the repository folder:
+
+4. Once: `chmod +x connect.sh`. Then `./connect.sh` and paste the line. Or copy `lab4-connect-info.txt` there and run
+   `./connect.sh lab4-connect-info.txt`.
+5. Type the Windows password of that account when SSH asks. Leave the SSH window open.
+6. In another window, `./run-lab4.sh subscriber` (or `publisher`). It finds the broker at `localhost`.
+7. Type `exit` in the SSH window to disconnect.
+
+Notes:
+
+- `connect.sh` forwards both ports, 8080 and 5000, so http and grpc both work. It stops with a warning if one of them
+  is already used on the other computer, for example by a broker started there. Stop that broker first.
+- The first connection saves the broker computer's key on the other computer without asking. If SSH later says that
+  the host identification has changed, remove the old key with `ssh-keygen -R 192.168.1.20`, then connect again.
+- The address is the one that this PC uses to reach the network by default. `connect.cmd` lists the others too. If the
+  other computer cannot connect, check that both are on the same network and that a VPN does not change the address.
+- The user name is the Windows account name of the broker computer, and the password is that account's password.
 
 ## When something does not start
 
@@ -152,7 +161,8 @@ settings on either computer.
 
 ## Files
 
-- `connect.cmd` and `connect.sh`: the SSH connection to a broker on another computer (section above).
+- `connect.cmd` and `connect-broker.ps1` (the broker computer) and `connect.sh` (the other computer): the SSH
+  connection to a broker on another computer (section above).
 - `Lab4/part1-http` and `Lab4/part2-grpc`: the brokers (C#) and the clients (Go). The prompt the clients share is
   in `go/internal/lab`.
 - The contract of the lab is unchanged. The account calls are added beside it; `Lab4/part2-grpc/proto/broker.proto`
