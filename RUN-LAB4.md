@@ -13,13 +13,22 @@ Linux, macOS or Git Bash on Windows, from the repository root (once: `chmod +x r
 ./run-lab4.sh publisher     # window 3: a prompt for a publisher
 ```
 
-Windows, from the repository root (or double-click `run-lab4.cmd` to read the help):
+With no command, `./run-lab4.sh` asks step by step what to start (the same menu as the Windows runner), and asks again
+when a program ends (`q` quits). Ctrl+C stops the program that is running and brings the menu back.
+
+Windows, from the repository root. With no command (or by double-clicking `run-lab4.cmd`), the runner asks step by
+step what to start, and asks again when a program ends (`q` quits):
 
 ```
 .\run-lab4.cmd broker
 .\run-lab4.cmd subscriber
 .\run-lab4.cmd publisher
 ```
+
+`run-lab4.exe` and `run-lab4.cmd` start the script with `-ExecutionPolicy Bypass`, so they run even where Windows
+blocks scripts. If you start `run-lab4.ps1` on its own and PowerShell says "running scripts is disabled on this
+system", use `powershell -ExecutionPolicy Bypass -File .\run-lab4.ps1`, or the exe or the cmd. That allows the one
+run only: the policy of the PC does not change.
 
 The broker asks two questions when it starts: the protocol (`http` or `grpc`, Enter for `http`) and the port (Enter
 for 8080, or 5000 for gRPC). `-p` and `-a` answer them without the questions. The subscriber and the publisher ask

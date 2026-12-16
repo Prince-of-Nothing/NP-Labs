@@ -4,6 +4,8 @@
 #   ./run-lab4.sh broker        the broker, in this window until Ctrl+C
 #   ./run-lab4.sh subscriber    a prompt: /register or /login, then /subscribe "topic"
 #   ./run-lab4.sh publisher     a prompt: /register or /login, then /create_topic, /publish, ...
+#   ./run-lab4.sh               no command: in a terminal it asks step by step what to start, and again after
+#                               each program ends (q quits). The same menu as run-lab4.ps1.
 #
 # In a terminal the broker asks for its protocol and port, unless -p and -a are given. The clients ask nothing:
 # when no broker answers, the prompt still starts, and /port N at the prompt sets the port of the broker.
@@ -28,6 +30,8 @@ Lab 4 runner: three commands.
   ./run-lab4.sh subscriber   [-b BROKER] [-p http|grpc]
   ./run-lab4.sh publisher    [-b BROKER] [-p http|grpc]
 
+  ./run-lab4.sh               no command: in a terminal, a menu asks what to start, and again after each
+                              program ends (q quits)
   ./run-lab4.sh <command> --help    the options of one command, with their defaults
 HELP
 }
@@ -117,11 +121,26 @@ program_name() {
   if [ "$1" = broker ]; then echo "lab4-$PROTO-broker$EXE"; else echo "lab4-$1$EXE"; fi
 }
 
-# ask <question>: prints the question on the terminal and reads one line into ANSWER (empty for Enter).
+# terminal_input: true when the runner can ask questions. stdin is a terminal or, on Git Bash (MSYS) and Cygwin,
+# where a terminal window gives stdin as a pipe, the controlling terminal /dev/tty.
+terminal_input() {
+  [ -t 0 ] && return 0
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) (: </dev/tty) 2>/dev/null ;;
+    *) return 1 ;;
+  esac
+}
+
+# ask <question>: prints the question on the terminal and reads one line into ANSWER (empty for Enter). It returns
+# 1 at the end of input (Ctrl-D).
 ask() {
   printf '%s' "$1" >&2
   ANSWER=""
-  IFS= read -r ANSWER || true
+  if [ -t 0 ]; then
+    IFS= read -r ANSWER || return 1
+  else
+    IFS= read -r ANSWER </dev/tty || return 1
+  fi
 }
 
 # valid_port <text>: true for a number from 1 to 65535.
@@ -158,7 +177,7 @@ parse_options() {
   done
   case "$PROTO" in ''|http|grpc) ;; *) die "the protocol must be http or grpc, not '$PROTO'" ;; esac
   # In a terminal the runner asks for what the options left out. Piped or redirected input gets the defaults.
-  if [ -t 0 ]; then
+  if terminal_input; then
     if [ "$COMMAND" = broker ]; then
       if [ -z "$PROTO" ]; then
         ask "Protocol, http or grpc [http]: "
@@ -271,19 +290,60 @@ run_client() {
   exec "$BIN/$(program_name "$COMMAND")" $BROKER
 }
 
+# run_one <command> options...: parses the options, then runs the command. The broker and the client replace this
+# shell (exec), so run_menu runs each one in a subshell instead.
+run_one() {
+  parse_options "$@"
+  case "$COMMAND" in
+    broker) run_broker ;;
+    *) run_client ;;
+  esac
+}
+
+# run_menu: the step-by-step menu, for a terminal with no command. It asks what to start, runs it, and asks again
+# when the program ends, until q. A wrong option or an error goes back to the menu. Ctrl+C stops the program only:
+# the menu ignores it, and the program (a child, which gets the normal Ctrl+C back) ends.
+run_menu() {
+  local choice code answer
+  trap 'printf "\n"' INT
+  while true; do
+    say ""
+    say "What do you want to start?"
+    say "  1  broker       a Lab 4 broker: asks for its protocol (http or grpc) and its port"
+    say "  2  subscriber   a subscriber prompt"
+    say "  3  publisher    a publisher prompt"
+    say "  h  help         the commands and their options"
+    say "  q  quit"
+    ask "Choose 1, 2, 3, h or q: " || { trap - INT; say ""; return 0; }
+    answer="$(printf '%s' "$ANSWER" | tr -d ' \t\r' | tr '[:upper:]' '[:lower:]')"
+    case "$answer" in
+      1|broker) choice=broker ;;
+      2|subscriber) choice=subscriber ;;
+      3|publisher) choice=publisher ;;
+      h|help) usage; continue ;;
+      q|quit|exit) trap - INT; return 0 ;;
+      *) say "'$ANSWER' is not a choice: type 1, 2, 3, h or q"; continue ;;
+    esac
+    ( run_one "$choice" ); code=$?
+    say ""
+    say "$choice ended (exit code $code)."
+  done
+}
+
 main() {
-  if [ $# -eq 0 ]; then usage; exit 0; fi
+  if [ $# -eq 0 ]; then
+    # no command: in a terminal, the step-by-step menu; with redirected input, the usage
+    detect_platform
+    if terminal_input; then run_menu; exit 0; fi
+    usage; exit 0
+  fi
   case "$1" in
     -h|--help|help) usage; exit 0 ;;
     broker|subscriber|publisher) ;;
     *) usage >&2; die "unknown command '$1': use broker, subscriber or publisher" ;;
   esac
   detect_platform
-  parse_options "$@"
-  case "$COMMAND" in
-    broker) run_broker ;;
-    *) run_client ;;
-  esac
+  run_one "$@"
 }
 
 main "$@"
