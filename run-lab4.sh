@@ -359,19 +359,45 @@ local_broker() {
   return 1
 }
 
-# find_network_broker: no broker runs on this computer, so the network is asked. One broker that answers is used;
-# several are listed for a choice. Sets BROKER when one is found.
-find_network_broker() {
-  local list targets found count choice
-  list=$( (ip -4 -o addr show 2>/dev/null; ifconfig 2>/dev/null) | grep -oE '(brd|broadcast) [0-9.]+' | awk '{print $2}' | sort -u )
-  targets=$(printf '%s\n' 255.255.255.255 $list | sort -u | paste -sd, -)
-  say "No broker runs on this computer. Looking for one on the network..."
-  found=$(python3 -c "$FINDER" "$targets" 2 "$PROTO" 2>/dev/null) || found=""
-  count=$(printf '%s\n' "$found" | grep -c . || true)
-  if [ "$count" -eq 0 ]; then
-    say "No broker answers on the network. Start the broker on the other computer first (./run-lab4.sh broker), or give its address with -b."
+# search_network: asks the network for brokers (a UDP ping, as in the Lab 3 chat). Prints one http://IP:PORT or
+# grpc://IP:PORT per line, for the protocol given (or both).
+search_network() {
+  local list targets
+  if ! command -v python3 >/dev/null 2>&1; then
+    say "python3 is not installed, so the network cannot be searched."
     return 0
   fi
+  list=$( (ip -4 -o addr show 2>/dev/null; ifconfig 2>/dev/null) | grep -oE '(brd|broadcast) [0-9.]+' | awk '{print $2}' | sort -u )
+  targets=$(printf '%s\n' 255.255.255.255 $list | sort -u | paste -sd, -)
+  python3 -c "$FINDER" "$targets" 2 "$PROTO" 2>/dev/null || true
+}
+
+# find_network_broker: no broker runs on this computer, so the network is asked. One broker that answers is used;
+# several are listed for a choice. When none answers, a terminal asks for the address (Enter searches again);
+# without a terminal the defaults are kept, and the runner says so. Sets BROKER when a broker is chosen.
+find_network_broker() {
+  local found count choice
+  while :; do
+    say "No broker runs on this computer. Looking for one on the network..."
+    found=$(search_network)
+    count=$(printf '%s\n' "$found" | grep -c . || true)
+    if [ "$count" -gt 0 ]; then break; fi
+    say "No broker answers on the network."
+    if ! terminal_input; then
+      say "Trying localhost:8080 and localhost:5000. To use a broker on another computer, give its address with -b,"
+      say "for example -b grpc://192.168.1.41:5000."
+      return 0
+    fi
+    say "Give the broker's address, for example grpc://192.168.1.41:5000 (the broker window shows it as"
+    say "'other devices: -b ...'), or press Enter to search again."
+    ask "Broker address (Enter to search again): " || return 0
+    if [ -n "$ANSWER" ]; then
+      BROKER="$ANSWER"
+      case "$BROKER" in *://*) ;; *) [ -n "$PROTO" ] && BROKER="$PROTO://$BROKER" ;; esac
+      say "Using the broker at $BROKER."
+      return 0
+    fi
+  done
   if [ "$count" -eq 1 ] || ! terminal_input; then
     BROKER=$(printf '%s\n' "$found" | head -n 1)
     say "Found the broker at $BROKER."

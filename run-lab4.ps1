@@ -380,12 +380,25 @@ function Test-LocalBroker([string]$proto) {
 # A client with no -b, and no broker on this computer, asks the network for one: a broker that listens on another
 # computer answers. One is used at once; several are listed for a choice. Returns the broker, or $null.
 function Find-NetworkBroker([string]$proto) {
-    Say 'No broker runs on this computer. Looking for one on the network...'
-    $found = @(Find-Brokers (Get-BroadcastTargets) 2)
-    if ($proto -ne '') { $found = @($found | Where-Object { $_ -like "${proto}://*" }) }
-    if ($found.Count -eq 0) {
-        Say 'No broker answers on the network. Start the broker on the other computer first (run-lab4 broker), or give its address with -b.'
-        return $null
+    while ($true) {
+        Say 'No broker runs on this computer. Looking for one on the network...'
+        $found = @(Find-Brokers (Get-BroadcastTargets) 2)
+        if ($proto -ne '') { $found = @($found | Where-Object { $_ -like "${proto}://*" }) }
+        if ($found.Count -gt 0) { break }
+        Say 'No broker answers on the network.'
+        if ([Console]::IsInputRedirected) {
+            Say 'Trying localhost:8080 and localhost:5000. To use a broker on another computer, give its address with -b,'
+            Say 'for example -b grpc://192.168.1.41:5000.'
+            return $null
+        }
+        Say "Give the broker's address, for example grpc://192.168.1.41:5000 (the broker window shows it as"
+        Say "'other devices: -b ...'), or press Enter to search again."
+        $typed = (Read-Host 'Broker address (Enter to search again)').Trim()
+        if ($typed -ne '') {
+            if ($typed -notmatch '://' -and $proto -ne '') { $typed = "${proto}://$typed" }
+            Say "Using the broker at $typed."
+            return $typed
+        }
     }
     if ($found.Count -eq 1 -or [Console]::IsInputRedirected) {
         Say "Found the broker at $($found[0])."

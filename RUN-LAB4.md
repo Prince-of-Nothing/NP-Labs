@@ -111,6 +111,8 @@ No address is needed when both computers are on the same network (the same Wi-Fi
 2. On the other computer, start a subscriber or a publisher as usual: `run-lab4.cmd subscriber` (or
    `./run-lab4.sh subscriber`). With no broker on that computer, it looks for one on the network and says
    which one it uses, for example `Found the broker at http://192.168.1.41:8080`.
+   If no broker answers, it asks for the broker's address: type it (the broker window shows it as
+   `other devices: -b ...`), or press Enter to search again.
 3. The first time, Windows Firewall may ask about the broker and about the search. Tick **Private networks**
    and click **Allow**. Or run `enable-firewall.ps1` once as Administrator: it opens the lab's ports, the search
    port 5099 (UDP) too.
