@@ -44,8 +44,9 @@ broker: runs a Lab 4 broker in this window. Ctrl+C stops it.
                           (default http).
   -a, --addr HOST:PORT    where the broker listens. In a terminal the runner asks for the port when this
                           option is missing (default 8080 for http, 5000 for grpc). The address is then
-                          localhost for http and every address (0.0.0.0) for grpc, so other devices can
-                          connect. 0.0.0.0:8080 lets other devices connect to http too.
+                          every address (0.0.0.0), so other computers can connect. Computers on the same
+                          network find the broker by themselves. On Windows an HTTP broker reaches other
+                          computers only after enable-lan-http.ps1 has run once as Administrator.
   -d, --data FOLDER       the broker's folder: the accounts, topics, subscriptions and messages (lab4.db),
                           and the sample files tokens.txt and subscribers.txt. The default is ~/lab4-data.
                           An http broker and a grpc broker on the same folder share everything.
@@ -61,8 +62,10 @@ subscriber: a prompt for a subscriber. Ctrl+C, or /exit, stops it.
 
   -b, --broker BROKER     the broker's address: HOST:PORT, http://HOST:PORT or grpc://HOST:PORT. Without it the
                           program looks for a broker at localhost:8080 (http), then localhost:5000 (grpc), and
-                          uses the first one that answers. If none answers, the prompt still starts: set the
-                          port with /port N before logging in. Give -b HOST:PORT for a broker on another computer.
+                          uses the first one that answers. If no broker runs on this computer, it looks for one
+                          on the network (as the Lab 3 chat finds its peers) and uses the one it finds. If none
+                          answers, the prompt still starts: set the port with /port N before logging in.
+                          Give -b HOST:PORT for a broker on another computer.
   -p, --proto http|grpc   use this protocol only: with -b HOST:PORT, or at the default port
 
 Start with /register "name" "password" (a new account) or /login "name" "password". Then:
@@ -79,8 +82,10 @@ publisher: a prompt for a publisher. Ctrl+C, or /exit, stops it.
 
   -b, --broker BROKER     the broker's address: HOST:PORT, http://HOST:PORT or grpc://HOST:PORT. Without it the
                           program looks for a broker at localhost:8080 (http), then localhost:5000 (grpc), and
-                          uses the first one that answers. If none answers, the prompt still starts: set the
-                          port with /port N before logging in. Give -b HOST:PORT for a broker on another computer.
+                          uses the first one that answers. If no broker runs on this computer, it looks for one
+                          on the network (as the Lab 3 chat finds its peers) and uses the one it finds. If none
+                          answers, the prompt still starts: set the port with /port N before logging in.
+                          Give -b HOST:PORT for a broker on another computer.
   -p, --proto http|grpc   use this protocol only: with -b HOST:PORT, or at the default port
 
 Start with /register "name" "password" (a new account) or /login "name" "password". Then:
@@ -153,7 +158,7 @@ valid_port() {
 # PROTO is empty for a client that is not told the protocol: it then uses the broker that answers.
 parse_options() {
   COMMAND="$1"; shift
-  PROTO=""; ADDR=""; DATA=""; BROKER=""
+  PROTO=""; ADDR=""; DATA=""; BROKER=""; GIVEN_BROKER=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -h|--help) "help_$COMMAND"; exit 0 ;;
@@ -171,7 +176,7 @@ parse_options() {
         DATA="$2" ;;
       -b|--broker)
         [ "$COMMAND" != broker ] || die "$1 is an option of subscriber and publisher; the broker takes -a HOST:PORT"
-        BROKER="$2" ;;
+        BROKER="$2"; GIVEN_BROKER=1 ;;
     esac
     shift 2
   done
@@ -189,14 +194,14 @@ parse_options() {
         ask "Port to run the broker on [$port_default]: "
         port="${ANSWER:-$port_default}"
         valid_port "$port" || die "the port must be a number from 1 to 65535, not '$port'"
-        if [ "$PROTO" = grpc ]; then ADDR="0.0.0.0:$port"; else ADDR="localhost:$port"; fi
+        ADDR="0.0.0.0:$port"
       fi
     fi
   fi
   DATA="${DATA:-$HOME/lab4-data}"
   if [ "$COMMAND" = broker ]; then
     PROTO="${PROTO:-http}"
-    if [ "$PROTO" = grpc ]; then ADDR_DEFAULT=0.0.0.0:5000; else ADDR_DEFAULT=localhost:8080; fi
+    if [ "$PROTO" = grpc ]; then ADDR_DEFAULT=0.0.0.0:5000; else ADDR_DEFAULT=0.0.0.0:8080; fi
     ADDR="${ADDR:-$ADDR_DEFAULT}"
     case "$ADDR" in
       *:*) port="${ADDR##*:}"; case "$port" in ''|*[!0-9]*) die "the address must be HOST:PORT, for example 0.0.0.0:8080, not '$ADDR'" ;; esac ;;
@@ -273,18 +278,131 @@ lan_addresses() {
   done
 }
 
+# The discovery (as in the Windows runner, and the Lab 3 chat): a broker that listens on the network answers a UDP
+# ping on DISCOVERY_PORT with "NP-LAB4 HERE <proto> <port>"; a client that has no broker on its own computer pings
+# the network and takes the broker that answers. python3 does the UDP part.
+DISCOVERY_PORT=5099
+
+RESPONDER='
+import socket, sys
+port, reply = int(sys.argv[1]), sys.argv[2].encode()
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    s.bind(("", port))
+except OSError:
+    sys.exit(1)
+while True:
+    data, addr = s.recvfrom(512)
+    if data.strip() == b"NP-LAB4 FIND":
+        s.sendto(reply, addr)
+'
+
+FINDER='
+import re, socket, sys, time
+targets, seconds, proto = sys.argv[1].split(","), float(sys.argv[2]), sys.argv[3]
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+s.settimeout(0.2)
+for t in targets:
+    try:
+        s.sendto(b"NP-LAB4 FIND", (t, 5099))
+    except OSError:
+        pass
+found = []
+end = time.time() + seconds
+while time.time() < end:
+    try:
+        data, addr = s.recvfrom(512)
+    except OSError:
+        continue
+    m = re.match(rb"NP-LAB4 HERE (http|grpc) (\d+)$", data.strip())
+    if not m or (proto and m.group(1).decode() != proto):
+        continue
+    url = "%s://%s:%s" % (m.group(1).decode(), addr[0], m.group(2).decode())
+    if url not in found:
+        found.append(url)
+print("\n".join(found))
+'
+
+# start_responder: answers the pings while the broker runs (a background python3, stopped when the runner ends).
+start_responder() {
+  if ! command -v python3 >/dev/null 2>&1; then
+    say "   Other computers cannot find this broker by themselves: python3 is not installed. Give the address with -b."
+    return 0
+  fi
+  python3 -c "$RESPONDER" "$DISCOVERY_PORT" "NP-LAB4 HERE $PROTO ${ADDR##*:}" &
+  RESPONDER_PID=$!
+  sleep 0.4
+  if kill -0 "$RESPONDER_PID" 2>/dev/null; then
+    say "   Other computers on this network find this broker by themselves; -b is needed only if they do not."
+  else
+    RESPONDER_PID=""
+    say "   Other computers cannot find this broker by themselves: UDP port $DISCOVERY_PORT is used by another program or broker on this computer."
+  fi
+}
+
+stop_responder() {
+  if [ -n "${RESPONDER_PID:-}" ]; then
+    kill "$RESPONDER_PID" 2>/dev/null || true
+    wait "$RESPONDER_PID" 2>/dev/null || true
+    RESPONDER_PID=""
+  fi
+}
+
+# local_broker <proto>: true when a broker answers on this computer at the port of its protocol.
+local_broker() {
+  local ports p
+  case "$1" in grpc) ports="5000" ;; http) ports="8080" ;; *) ports="8080 5000" ;; esac
+  for p in $ports; do
+    if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then return 0; fi
+  done
+  return 1
+}
+
+# find_network_broker: no broker runs on this computer, so the network is asked. One broker that answers is used;
+# several are listed for a choice. Sets BROKER when one is found.
+find_network_broker() {
+  local list targets found count choice
+  list=$( (ip -4 -o addr show 2>/dev/null; ifconfig 2>/dev/null) | grep -oE '(brd|broadcast) [0-9.]+' | awk '{print $2}' | sort -u )
+  targets=$(printf '%s\n' 255.255.255.255 $list | sort -u | paste -sd, -)
+  say "No broker runs on this computer. Looking for one on the network..."
+  found=$(python3 -c "$FINDER" "$targets" 2 "$PROTO" 2>/dev/null) || found=""
+  count=$(printf '%s\n' "$found" | grep -c . || true)
+  if [ "$count" -eq 0 ]; then
+    say "No broker answers on the network. Start the broker on the other computer first (./run-lab4.sh broker), or give its address with -b."
+    return 0
+  fi
+  if [ "$count" -eq 1 ] || ! terminal_input; then
+    BROKER=$(printf '%s\n' "$found" | head -n 1)
+    say "Found the broker at $BROKER."
+    return 0
+  fi
+  say "More than one broker answers on the network:"
+  printf '%s\n' "$found" | while IFS= read -r line; do say "  $line"; done
+  ask "Which one? [1]: " || ANSWER=""
+  choice="${ANSWER:-1}"
+  case "$choice" in ''|*[!0-9]*) choice=1 ;; esac
+  if [ "$choice" -lt 1 ] || [ "$choice" -gt "$count" ]; then choice=1; fi
+  BROKER=$(printf '%s\n' "$found" | sed -n "${choice}p")
+}
+
 run_broker() {
   ensure_program broker
   ensure_files "$DATA"
   say "Broker ($PROTO) on $ADDR, folder $DATA. Ctrl+C stops it."
-  case "$ADDR" in 0.0.0.0:*) lan_addresses ;; esac
+  RESPONDER_PID=""
+  case "$ADDR" in 0.0.0.0:*) lan_addresses; start_responder ;; esac
   set -- -addr "$ADDR" -data "$DATA" -tokens "$DATA/tokens.txt"
   [ -f "$DATA/subscribers.txt" ] && set -- "$@" -subscribers "$DATA/subscribers.txt"
-  exec "$BIN/$(program_name broker)" "$@"
+  trap stop_responder EXIT
+  trap 'stop_responder; exit 130' INT TERM HUP
+  "$BIN/$(program_name broker)" "$@"
+  exit $?
 }
 
 run_client() {
   ensure_program "$COMMAND"
+  if [ -z "${GIVEN_BROKER:-}" ] && ! local_broker "$PROTO"; then find_network_broker; fi
   # $BROKER is one address, or the two default addresses: word splitting passes each one on
   # shellcheck disable=SC2086
   exec "$BIN/$(program_name "$COMMAND")" $BROKER

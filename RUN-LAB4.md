@@ -102,19 +102,36 @@ other, and a message published through one reaches the subscribers of the other.
 again. A folder from an earlier version (`~/lab4-data/http` or `~/lab4-data/grpc`) is not read by default; give
 its path with `-d`, and its accounts and messages are imported into `lab4.db` the first time.
 
-## Other devices (a phone, another computer)
+## Other computers on the same network (like the Lab 3 chat)
 
-1. Start the broker on every address: `./run-lab4.sh broker -a 0.0.0.0:8080` (for gRPC the default,
-   `0.0.0.0:5000`, already is). The runner prints the addresses to use.
-2. On the other device, start a client with `-b`: `./run-lab4.sh publisher -b <address>:8080` (for gRPC,
-   `-b <address>:5000`). The client says which broker it found.
-3. On Windows, run `enable-lan-http.ps1` once as Administrator, so an HTTP broker can listen on every address,
-   and `enable-firewall.ps1` as Administrator to allow the lab's ports.
+No address is needed when both computers are on the same network (the same Wi-Fi or router):
+
+1. On the broker's computer, start the broker: `run-lab4.cmd broker` (or `./run-lab4.sh broker`). It listens on every
+   address, and says that other computers on this network find it by themselves.
+2. On the other computer, start a subscriber or a publisher as usual: `run-lab4.cmd subscriber` (or
+   `./run-lab4.sh subscriber`). With no broker on that computer, it looks for one on the network and says
+   which one it uses, for example `Found the broker at http://192.168.1.41:8080`.
+3. The first time, Windows Firewall may ask about the broker and about the search. Tick **Private networks**
+   and click **Allow**. Or run `enable-firewall.ps1` once as Administrator: it opens the lab's ports, the search
+   port 5099 (UDP) too.
+
+If the other computer does not find the broker:
+
+- Both computers must be on the same network, and the Wi-Fi must be set to **Private**: Settings, Network &
+  internet, Wi-Fi, your network, Network profile type. A VPN can hide the network.
+- Give the address yourself. The broker prints it as `other devices: -b http://192.168.1.41:8080`. Then, on the
+  other computer: `run-lab4.cmd subscriber -b http://192.168.1.41:8080` (for gRPC: `-b 192.168.1.41:5000`).
+- On Windows, an HTTP broker reaches other computers only after `enable-lan-http.ps1` has run once as
+  Administrator (it reserves port 8080). The gRPC broker needs no such step: `run-lab4.cmd broker -p grpc`.
+- A computer without the runner: give its client the address the broker prints, with `-b`.
 
 An HTTP broker answers only to the name it listens on. With the default `localhost`, use
 `-b http://localhost:8080`, not `127.0.0.1`.
 
 ## Through SSH, to a broker on another computer
+
+You do not need this on the same network: the section above finds the broker by itself. Use SSH when the other
+computer cannot reach the broker directly.
 
 Two scripts connect a computer to a broker that runs on another computer. You start on the broker computer:
 `connect.cmd` there collects what the other computer needs and prints one line. Then `connect.sh` on the other
@@ -162,7 +179,8 @@ Notes:
 ## Files
 
 - `connect.cmd` and `connect-broker.ps1` (the broker computer) and `connect.sh` (the other computer): the SSH
-  connection to a broker on another computer (section above).
+  connection to a broker on another computer (section above). The same network needs none of them.
+- `enable-firewall.ps1`: opens the lab's ports for the broker, including the search port 5099 (UDP).
 - `Lab4/part1-http` and `Lab4/part2-grpc`: the brokers (C#) and the clients (Go). The prompt the clients share is
   in `go/internal/lab`.
 - The contract of the lab is unchanged. The account calls are added beside it; `Lab4/part2-grpc/proto/broker.proto`
