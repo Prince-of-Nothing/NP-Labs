@@ -45,18 +45,21 @@ services:
     tty: true
     command: ["Bob", "9000", "secret"]
 
+  # Lab 4: the brokers are C#, the publishers and subscribers are Go.
   broker-http:
     build:
       context: ./Lab4/part1-http/broker
       dockerfile: Dockerfile
     ports:
       - "8080:8080"
-    command: ["http://+:8080/"]
+    command: ["-addr", "0.0.0.0:8080"]
 
   publisher-http:
     build:
-      context: ./Lab4/part1-http/publisher
+      context: ./Lab4/part1-http/go
       dockerfile: Dockerfile
+      args:
+        PROGRAM: publisher
     depends_on:
       - broker-http
     stdin_open: true
@@ -65,8 +68,10 @@ services:
 
   subscriber-http:
     build:
-      context: ./Lab4/part1-http/subscriber
+      context: ./Lab4/part1-http/go
       dockerfile: Dockerfile
+      args:
+        PROGRAM: subscriber
     depends_on:
       - broker-http
     command: ["http://broker-http:8080", "grades"]
@@ -77,21 +82,26 @@ services:
       dockerfile: broker/Dockerfile
     ports:
       - "5000:5000"
+    command: ["-addr", "0.0.0.0:5000"]
 
   publisher-grpc:
     build:
-      context: ./Lab4/part2-grpc
-      dockerfile: publisher/Dockerfile
+      context: ./Lab4/part2-grpc/go
+      dockerfile: Dockerfile
+      args:
+        PROGRAM: publisher
     depends_on:
       - broker-grpc
     stdin_open: true
     tty: true
-    command: ["http://broker-grpc:5000", "grades", "teacher"]
+    command: ["broker-grpc:5000", "grades", "teacher"]
 
   subscriber-grpc:
     build:
-      context: ./Lab4/part2-grpc
-      dockerfile: subscriber/Dockerfile
+      context: ./Lab4/part2-grpc/go
+      dockerfile: Dockerfile
+      args:
+        PROGRAM: subscriber
     depends_on:
       - broker-grpc
-    command: ["http://broker-grpc:5000", "grades"]
+    command: ["broker-grpc:5000", "grades"]

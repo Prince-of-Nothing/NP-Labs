@@ -7,22 +7,21 @@ service Broker {
   rpc Publish (PublishRequest) returns (PublishReply);
   rpc Subscribe (SubscribeRequest) returns (stream Message);
   rpc ListTopics (ListTopicsRequest) returns (ListTopicsReply);
-<<<<<<< Updated upstream
-=======
 
   // Not part of the lab contract, an optional extension: a subscriber that has an account
   // acknowledges the messages it has received, so the broker can keep its position.
   rpc Ack (AckRequest) returns (AckReply);
 
-  // Interactive accounts & topics (opt-in via -open-registration)
-  rpc Register (RegisterRequest) returns (RegisterReply);
-  rpc Login (LoginRequest) returns (LoginReply);
-  rpc Sub (SubRequest) returns (SubReply);
-  rpc Unsub (UnsubRequest) returns (UnsubReply);
-  rpc ListSubscriptions (ListSubscriptionsRequest) returns (ListSubscriptionsReply);
-  rpc EnterTopic (EnterTopicRequest) returns (EnterTopicReply);
-  rpc LeaveTopic (LeaveTopicRequest) returns (LeaveTopicReply);
->>>>>>> Stashed changes
+  // Interactive clients, an optional extension beyond the lab (see Users.cs). After Register or Login,
+  // the session token goes in the "authorization" metadata as "Bearer <token>".
+  rpc Register (RegisterRequest) returns (SessionReply);
+  rpc Login (LoginRequest) returns (SessionReply);
+  rpc CreateTopic (CreateTopicRequest) returns (CreateTopicReply);
+  rpc Authenticate (AuthenticateRequest) returns (AuthenticateReply);
+  rpc SendMessage (SendMessageRequest) returns (PublishReply);
+  rpc Follow (FollowRequest) returns (FollowReply);
+  rpc Fetch (FetchRequest) returns (FetchReply);
+  rpc Acknowledge (AcknowledgeRequest) returns (AcknowledgeReply);
 }
 
 // The token is not part of the request body. It travels in the "authorization"
@@ -44,8 +43,21 @@ message PublishReply {
   google.protobuf.Timestamp time = 5;
 }
 
+// A plain Subscribe (only the topic) gets the messages published after it
+// subscribed. A subscriber that wants the messages it missed while it was away
+// also sends after_id, the id of the last message it saw on this topic: the broker
+// then sends every message with a higher id first, and the live ones after them.
+// The broker also answers with the header "last-id", the newest id of the topic
+// at the moment of subscribing, so a new named subscriber knows where it starts.
+//
+// A subscriber that has an account sends its token in the metadata
+// "authorization: Bearer <token>". The broker then knows the position (the last
+// acknowledged id), so after_id is not needed: it sends the messages after the position
+// first, and answers with the headers "account" and "resume-after" (the position used).
 message SubscribeRequest {
   string topic = 1;
+  string client = 2;           // optional name, only used in the broker's log
+  optional int64 after_id = 3; // optional resume point, see above
 }
 
 message Message {
@@ -66,8 +78,6 @@ message TopicInfo {
   string name = 1;
   int32 size = 2;
 }
-<<<<<<< Updated upstream
-=======
 
 // The subscriber (identified by its account token in the metadata) has received every
 // message of the topic up to id. The position never moves back.
@@ -78,70 +88,72 @@ message AckRequest {
 
 message AckReply {}
 
-// Interactive accounts & topics (opt-in via -open-registration)
-
+// The interactive clients (see Users.cs). role is "publisher" or "subscriber".
 message RegisterRequest {
-  string password = 1;
-  string topics = 2;        // comma-separated, optional; "*" means all (subscriber) or can create (publisher)
-  bool is_publisher = 3;    // true = publisher, false = subscriber
-}
-
-message RegisterReply {
-  string token = 1;         // label_password (shown once, never stored in plaintext)
-  string identity = 2;      // id-<16hex>
+  string name = 1;
+  string password = 2;
+  string role = 3;
 }
 
 message LoginRequest {
+  string name = 1;
+  string password = 2;
+}
+
+message SessionReply {
   string token = 1;
+  string name = 2;
+  string role = 3;
 }
 
-message LoginReply {
-  string type = 1;          // "subscriber" or "publisher"
-  string identity = 2;      // id-<16hex>
-  string topics = 3;        // comma-separated list (empty for none, "*" for all)
-  bool can_create = 4;      // true if publisher has "*" in topic list
+message CreateTopicRequest {
+  string topic = 1;
+  string password = 2;
 }
 
-message SubRequest {
+message CreateTopicReply {
+  string topic = 1;
+  string owner = 2;
+}
+
+message AuthenticateRequest {
+  string topic = 1;
+  string password = 2;
+}
+
+message AuthenticateReply {
   string topic = 1;
 }
 
-message SubReply {
-  string status = 1;        // "subscribed", "already subscribed"
-  string topic = 2;
-}
-
-message UnsubRequest {
+message SendMessageRequest {
   string topic = 1;
+  string body = 2;
 }
 
-message UnsubReply {
-  string status = 1;        // "unsubscribed"
-  string topic = 2;
-}
-
-message ListSubscriptionsRequest {}
-
-message ListSubscriptionsReply {
-  repeated string topics = 1;
-  string identity = 2;
-}
-
-message EnterTopicRequest {
+// follow true starts following the topic, false stops
+message FollowRequest {
   string topic = 1;
+  bool follow = 2;
 }
 
-message EnterTopicReply {
-  string status = 1;        // "entered", "already entered"
-  string topic = 2;
-}
-
-message LeaveTopicRequest {
+message FollowReply {
   string topic = 1;
+  bool subscribed = 2;
 }
 
-message LeaveTopicReply {
-  string status = 1;        // "left"
-  string topic = 2;
+message FetchRequest {}
+
+// the messages after the acknowledged id of each followed topic (at most 100 per topic)
+message FetchReply {
+  repeated Message messages = 1;
 }
->>>>>>> Stashed changes
+
+message AcknowledgeRequest {
+  string topic = 1;
+  int64 id = 2;
+}
+
+message AcknowledgeReply {
+  string topic = 1;
+  int64 id = 2;
+}

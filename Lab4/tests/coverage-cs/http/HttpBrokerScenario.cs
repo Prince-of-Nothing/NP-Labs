@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using System.Text;
 using System.Text.Json;
 using Xunit;
@@ -19,27 +18,6 @@ public class HttpBrokerScenario
     {
         var main = Broker.EntryPoint!;
         return (int)main.Invoke(null, new object[] { args })!;
-    }
-
-    // An admin command in process, with what it printed. Entries have no name: the command prints the
-    // identity of what it added ("Added publisher id-..."), and the scenario uses that identity from then on.
-    static (int code, string output) Admin(params string[] args)
-    {
-        var saved = Console.Out;
-        var text = new StringWriter();
-        Console.SetOut(text);
-        try { return (CallMain(args), text.ToString()); }
-        finally { Console.SetOut(saved); }
-    }
-
-    static readonly Regex IdPattern = new(@"id-[0-9a-f]{16}");
-
-    // Adds a publisher or an account through the admin command, and returns its identity.
-    static string Added(params string[] args)
-    {
-        var (code, output) = Admin(args);
-        Assert.Equal(0, code);
-        return IdPattern.Match(output).Value;
     }
 
     static int FreePort()
@@ -103,21 +81,21 @@ public class HttpBrokerScenario
         Directory.CreateDirectory(dir);
         Directory.SetCurrentDirectory(dir);
 
-        // the administration commands, in process; an entry is known by the identity its add prints
-        string ana = Added("admin", "publishers", "add", "*", "tok-ana-000001");
-        Added("admin", "publishers", "add", "grades,news,*", "tok-teacher-0001");
-        Assert.Equal(1, CallMain("admin", "publishers", "add", "news", "tok-teacher-0001"));   // that token is already used
-        Assert.Equal(0, CallMain("admin", "publishers", "grant", ana, "news"));
-        Assert.Equal(0, CallMain("admin", "publishers", "revoke", ana, "news"));
-        string phone = Added("admin", "publishers", "add", "grades", "tok-phone-00001");
-        Assert.Equal(0, CallMain("admin", "publishers", "remove", phone));
+        // the administration commands, in process
+        Assert.Equal(0, CallMain("admin", "publishers", "add", "ana", "*", "tok-ana-000001"));
+        Assert.Equal(0, CallMain("admin", "publishers", "add", "teacher", "grades,news,*", "tok-teacher-0001"));
+        Assert.Equal(1, CallMain("admin", "publishers", "add", "teacher", "news", "tok-teacher-0002"));
+        Assert.Equal(0, CallMain("admin", "publishers", "grant", "ana", "news"));
+        Assert.Equal(0, CallMain("admin", "publishers", "revoke", "ana", "news"));
+        Assert.Equal(0, CallMain("admin", "publishers", "add", "phone", "grades", "tok-phone-00001"));
+        Assert.Equal(0, CallMain("admin", "publishers", "remove", "phone"));
         Assert.Equal(0, CallMain("admin", "publishers", "list"));
-        string bob = Added("admin", "subscribers", "add", "*", "sub-bob-000001");
-        string alice = Added("admin", "subscribers", "add", "grades", "sub-alice-000001");
+        Assert.Equal(0, CallMain("admin", "subscribers", "add", "bob", "*", "sub-bob-000001"));
+        Assert.Equal(0, CallMain("admin", "subscribers", "add", "alice", "grades", "sub-alice-000001"));
         Assert.Equal(0, CallMain("admin", "subscribers", "list"));
-        Assert.Equal(0, CallMain("admin", "subscribers", "rewind", alice, "grades", "0"));
-        Assert.Equal(0, CallMain("admin", "subscribers", "reset", alice, "grades"));
-        Assert.Equal(0, CallMain("admin", "subscribers", "reset", bob));
+        Assert.Equal(0, CallMain("admin", "subscribers", "rewind", "alice", "grades", "0"));
+        Assert.Equal(0, CallMain("admin", "subscribers", "reset", "alice", "grades"));
+        Assert.Equal(0, CallMain("admin", "subscribers", "reset", "bob"));
         Assert.Equal(0, CallMain("admin", "topics"));
         Assert.Equal(0, CallMain("admin", "publishers", "hash"));
 
@@ -199,7 +177,7 @@ public class HttpBrokerScenario
         using (var client = new TcpClient("127.0.0.1", port))
         {
             var stream = client.GetStream();
-            byte[] head = Encoding.ASCII.GetBytes($"POST /topics/grades/messages HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer tok-teacher-0001\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n");
+            byte[] head = Encoding.ASCII.GetBytes("POST /topics/grades/messages HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer tok-teacher-0001\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n");
             stream.Write(head, 0, head.Length);
             stream.ReadTimeout = 45000;
             var buffer = new byte[256];

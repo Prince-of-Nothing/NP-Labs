@@ -1,7 +1,8 @@
 # Run once as Administrator to let the C# HTTP broker (HttpListener) listen on
 # the LAN, not only on localhost. After this, start the broker with:
-#   dotnet run --project Lab4/part1-http/broker -- http://+:8080/
-# The Go broker does not need this (it binds 0.0.0.0 directly).
+#   dotnet run --project Lab4/part1-http/broker -- -addr 0.0.0.0:8080
+# (the older form http://+:8080/ works too). Without this the broker says that
+# Windows refused the wildcard and listens on 127.0.0.1 only. Linux needs nothing.
 $ErrorActionPreference = "Stop"
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -30,5 +31,5 @@ if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContin
 
 Write-Host ""
 Write-Host "Now run the C# broker with a LAN prefix, for example:"
-Write-Host "  dotnet run --project Lab4/part1-http/broker -- http://+:8080/"
+Write-Host "  dotnet run --project Lab4/part1-http/broker -- -addr 0.0.0.0:8080"
 Write-Host "and point publishers/subscribers at http://<this-pc-ip>:8080/"

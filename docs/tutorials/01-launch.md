@@ -58,7 +58,7 @@ dotnet build Lab2/csharp/CoffeeShop.slnx
 dotnet build Lab3/csharp/Chat.csproj
 dotnet build Lab4/part1-http/broker/Broker.csproj
 dotnet build Lab4/part2-grpc/broker/Broker.csproj
-go build ./...   # in each Go folder
+go build ./...   # in each Go folder (Lab 4: the publishers and subscribers)
 ```
 
 ## 2. Lab 1 - concurrency and report
@@ -163,8 +163,12 @@ private messages reach the right card.
 
 ## 5. Lab 4, part 1 - HTTP broker
 
+Lab 4 has one implementation of each program: the brokers are C#, the publishers
+and subscribers are Go. `run-lab4.cmd broker` (or `./run-lab4.sh broker`) builds and
+starts the broker; `subscriber` and `publisher` start the clients. The steps below start the programs by hand.
+
 Create `tokens.txt` in the broker working directory (ASCII, one publisher per
-line; the Go brokers also tolerate a UTF-8 BOM):
+line; the brokers also tolerate a UTF-8 BOM):
 
 ```text
 tok-teacher teacher grades,news
@@ -174,18 +178,19 @@ tok-phone phone grades
 Terminal 1 (broker):
 
 ```powershell
-dotnet run --project Lab4/part1-http/broker -- http://localhost:8080/
+dotnet run --project Lab4/part1-http/broker -- -addr 127.0.0.1:8080
 ```
 
 The default `localhost` prefix needs no Administrator rights. For LAN access run
-`enable-lan-http.ps1` once and use `http://+:8080/`.
+`enable-lan-http.ps1` once and use `-addr 0.0.0.0:8080`.
 
 ![Lab 4 HTTP broker](screenshots/lab4-http-broker.png)
 
 Terminal 2 (subscriber):
 
 ```powershell
-dotnet run --project Lab4/part1-http/subscriber -- http://localhost:8080 grades
+cd Lab4/part1-http/go
+go run ./subscriber http://localhost:8080 grades
 ```
 
 ![Lab 4 HTTP subscriber](screenshots/lab4-http-subscriber.png)
@@ -193,7 +198,8 @@ dotnet run --project Lab4/part1-http/subscriber -- http://localhost:8080 grades
 Terminal 3 (publisher; every line is one message):
 
 ```powershell
-dotnet run --project Lab4/part1-http/publisher -- http://localhost:8080 grades teacher tok-teacher
+cd Lab4/part1-http/go
+go run ./publisher http://localhost:8080 grades teacher tok-teacher
 ```
 
 ![Lab 4 HTTP publisher](screenshots/lab4-http-publisher.png)
@@ -216,7 +222,8 @@ dotnet run --project Lab4/part2-grpc/broker
 Terminal 2:
 
 ```powershell
-dotnet run --project Lab4/part2-grpc/subscriber -- http://localhost:5000 grades
+cd Lab4/part2-grpc/go
+go run ./subscriber localhost:5000 grades
 ```
 
 ![Lab 4 gRPC subscriber](screenshots/lab4-grpc-subscriber.png)
@@ -224,14 +231,15 @@ dotnet run --project Lab4/part2-grpc/subscriber -- http://localhost:5000 grades
 Terminal 3:
 
 ```powershell
-dotnet run --project Lab4/part2-grpc/publisher -- http://localhost:5000 grades teacher tok-teacher
+cd Lab4/part2-grpc/go
+go run ./publisher localhost:5000 grades teacher tok-teacher
 ```
 
 ![Lab 4 gRPC publisher](screenshots/lab4-grpc-publisher.png)
 
-The same programs exist in Go under `Lab4/part2-grpc/go`; the Go clients work
-against the C# broker (cross-language bonus) and the phone arm64 binaries are in
-`bin/arm64/` (or `dist/linux-arm64/`).
+The clients are the Go programs under `Lab4/part2-grpc/go`; the phone arm64
+builds are in `dist/linux-arm64/` (`scripts/build-all.sh`). A phone runs the
+clients against the broker on the computer; the broker itself needs .NET.
 
 ## 7. Stopping and resetting
 
@@ -261,7 +269,7 @@ Delete those to start from a clean stock, empty topics or empty chat logs.
 - **The chat shows a private endpoint on the wrong subnet** (for example the
   Hyper-V `192.168.64.x`): peers use the datagram source IP, so private messages
   still arrive; the phone advertises its real Wi-Fi address.
-- **`tokens.txt` first token rejected**: the Go brokers strip a UTF-8 BOM; make
+- **`tokens.txt` first token rejected**: the brokers strip a UTF-8 BOM; make
   sure you are on the current commit.
 - **Phone `screencap` fails**: Android rejects screen capture from the Acode
   app; the phone side is verified through its logs and the desktop screenshots.

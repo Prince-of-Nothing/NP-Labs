@@ -94,8 +94,9 @@ caveat no longer applies.
 - **Lab 2:** all three bonuses (two computers, stock persistence, two
   languages).
 - **Lab 3:** two-language bonus.
-- **Lab 4:** no bonus in the lab sheet. C# and Go implementations are extra
-  cross-language compatibility, not a graded bonus.
+- **Lab 4:** no bonus in the lab sheet. The brokers are C# and the publishers
+  and subscribers are Go (one implementation of each), so the two languages
+  still talk to each other; that is not a graded bonus.
 
 ## Remaining risks
 
@@ -109,7 +110,8 @@ caveat no longer applies.
 2. **Lab 3 "single datagram":** see the caveat above.
 3. **Live defense:** the teacher can point at any code and ask for a small
    change. Use `KNOWLEDGE.md` and practice the live edits.
-4. **C# HTTP broker on the LAN:** `HttpListener` needs an administrator URL ACL;
-   the Go broker is the LAN alternative.
+4. **C# HTTP broker on the LAN:** `HttpListener` needs an administrator URL ACL
+   (`enable-lan-http.ps1`); without it the broker says so and listens on
+   `127.0.0.1` only.
 5. **Lab 3 port:** 25565/UDP is used because the Linux host's UFW allows it;
    open 9000/UDP if the teacher requires that exact port.

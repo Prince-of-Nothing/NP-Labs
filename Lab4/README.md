@@ -5,31 +5,29 @@ Written report: [report/report.pdf](./report/report.pdf) (LaTeX source in
 [report/report.tex](./report/report.tex)).
 
 A message broker between publishers and subscribers. Publishers know only the
-broker; subscribers know only the broker. Two parts, same tasks.
+broker; subscribers know only the broker. Two parts, same tasks. There is one
+implementation of each program: the **brokers are C#**, the **publishers and subscribers are Go**.
 
-## Quick start: one command
+## Quick start: three commands
 
-Go 1.26 or later is needed once, to build the six programs. Nothing is installed.
+Go 1.26 or later (clients) and the .NET SDK 10 (brokers) are needed once; the runner builds what it needs on the first run.
 
-- Linux, macOS or Git Bash on Windows, from the repository root: `./run-lab4.sh demo`
-  (`chmod +x run-lab4.sh` once, or `bash run-lab4.sh demo`). Without `demo` it shows a menu.
-- Windows, from the repository root: `run-lab4.cmd demo`, or double-click `run-lab4.cmd` for the menu.
+- Linux, macOS or Git Bash on Windows, from the repository root: `./run-lab4.sh broker`, then `./run-lab4.sh subscriber`
+  and `./run-lab4.sh publisher` in other windows (`chmod +x run-lab4.sh` once). `./run-lab4.sh --help` lists the options.
+- Windows, from the repository root: `run-lab4.cmd broker`, `run-lab4.cmd subscriber` or `run-lab4.cmd publisher`.
 
-The runner builds the programs for your computer into `dist/<system>-<processor>`, copies the
-sample tokens and accounts (`tokens.example.txt`, `subscribers.example.txt`) into its work folder on the
-first run, runs the complete demo and prints PASS or FAIL for every check. The commands for single
-brokers, subscribers, publishers and the admin commands are in [RUN-LAB4.md](../RUN-LAB4.md). The
-automated tests are in `tests/lab4_suite.py`, described there too.
+On the first run the runner copies the sample tokens and subscriber accounts (`tokens.example.txt`,
+`subscribers.example.txt`) into the broker's folder. The commands of the clients and the accounts are in
+[RUN-LAB4.md](../RUN-LAB4.md). The Python checks in `tests/` were written for the older runner and are not part of it.
 
 ## Layout
 
-- `part1-http/broker` — HTTP broker on `HttpListener` (no web framework).
-- `part1-http/publisher`, `part1-http/subscriber` — console clients.
-- `part2-grpc/broker` — gRPC broker (`Grpc.AspNetCore`).
-- `part2-grpc/publisher`, `part2-grpc/subscriber` — gRPC console clients.
+- `part1-http/broker` — HTTP broker (C#) on `HttpListener` (no web framework).
+- `part1-http/go/publisher`, `part1-http/go/subscriber` — HTTP console clients (Go, standard library only).
+- `part2-grpc/broker` — gRPC broker (C#, `Grpc.AspNetCore`).
+- `part2-grpc/go/publisher`, `part2-grpc/go/subscriber` — gRPC console clients (Go, `google.golang.org/grpc`);
+  `part2-grpc/go/pb` holds the generated code.
 - `part2-grpc/proto/broker.proto` — shared contract.
-- `part1-http/go`, `part2-grpc/go` — Go implementations (stdlib HTTP,
-  `google.golang.org/grpc`).
 
 ## Before you run: the tokens file
 
@@ -51,53 +49,31 @@ If a change seems to have no effect, compare that path with the file you edited:
 default `tokens.txt` is looked up in the folder you start the broker from, so every broker
 folder has its own copy and editing another copy changes nothing. UTF-8 (with or
 without a BOM), UTF-16 (what Windows PowerShell 5 writes with `>`), Windows line endings and
-tabs between the fields are accepted. Both the Go and the C# brokers were tested after this
-change (the C# ones on Linux with .NET SDK 10.0.115, not on Windows).
+tabs between the fields are accepted.
 
 Where each broker looks for the file:
 
-- Go brokers: `-tokens <path>`; default `tokens.txt` in the folder you start from.
-- C# HTTP broker: a second argument after the address; default `tokens.txt` in the folder you start from.
-- C# gRPC broker: the `TOKENS_FILE` environment variable; default `tokens.txt` in the folder you start from.
+- Both brokers: `-tokens <path>`; default `tokens.txt` in the folder you start from (the
+  `TOKENS_FILE` environment variable also works).
+- The HTTP broker still accepts the older positional form: the address, then the tokens file, then the accounts file.
 
 The optional subscriber accounts (see below) use a second file of the same kind, `subscribers.txt`:
-Go brokers `-subscribers <path>`; C# HTTP broker a third argument; C# gRPC broker the
-`SUBSCRIBERS_FILE` environment variable. A missing file only switches the accounts off.
+`-subscribers <path>` (or the `SUBSCRIBERS_FILE` environment variable). A missing file only switches the accounts off.
+The data folder is `-data <folder>` (or `BROKER_DATA`), default `broker-data`; the listen address is `-addr host:port`.
 
-## Following several topics
+## The clients: the prompts of the publisher and the subscriber
 
-Every subscriber (Go and C#, HTTP and gRPC) takes one topic or several, separated by commas
-and without spaces: `grades` or `grades,news`. It opens one stream per topic, and each
-message is shown as `[topic] sender: body`. When a stream ends the line
-`Stream ended: topic=<name>` is printed, and the program exits when all streams have ended.
-Any number of subscribers can follow the same topic at the same time.
+Each client starts a prompt and accepts only `/register`, `/login`, `/help` and `/exit` until you are logged in.
+`/register` makes an account, which has one role: a publisher account creates topics and publishes, a subscriber
+account subscribes.
 
-### Catching up after being away (optional, beyond the assignment)
+- Publisher: `/create_topic "topic" "password"`, `/authentificate_topic "topic" "password"`, `/publish "topic" "message"`,
+  `/publish_focus "topic"` (every line typed is a message until `/exit`).
+- Subscriber: `/subscribe "topic"`, `/unsubscribe "topic"`. The messages missed since the last one printed on a topic
+  come first, at each login; the broker keeps that position.
 
-The assignment says a subscriber receives the messages published after it subscribes, and a
-plain subscriber does exactly that, also after a broker restart. A subscriber that is given a
-**name** as a third argument additionally receives what it missed while it was not connected:
-
-```
-subscriber http://localhost:8080 grades,news phone      (Go; the C# one takes the same arguments)
-```
-
-- The subscriber keeps the id of the last message it printed, per topic, in
-  `subscriber-<name>.state` in the current folder (one line per topic, first line `broker <address>`).
-  The id is written after the message is printed, so a crash repeats one message and never loses one.
-- On the next start with the same name it asks the broker for the messages after that id. The broker
-  sends them first, then the live ones, with no gap and no duplicate. It prints
-  `Resuming topic=grades after id 12: 3 missed message(s) first`.
-- The first start of a name has nothing saved: it follows from the topic's newest id
-  (`First start of "phone" on topic=grades: following from id 12`) and saves that, so the
-  messages published before its first message arrives are not lost either.
-- A state file written for another broker address is ignored. If the saved id is higher than the
-  topic's newest id (the broker's data was deleted), the broker sends everything it has and says so.
-- Wire format: HTTP `GET /topics/<topic>/stream?client=<name>&after=<id>` (`after` and `client` are
-  optional; a bad `after` is 400); gRPC `SubscribeRequest{topic, client, optional after_id}`. Both answer
-  with the topic's newest id when the subscription started (HTTP header `X-Last-Id`, gRPC response
-  header `last-id`). `client` is only used in the broker log. Without `after` nothing changes.
-- This needs no broker state per subscriber: the broker already keeps every message of a topic.
+The clients are `part*/go/publisher` and `part*/go/subscriber`; the prompt they share is `part*/go/internal/lab`.
+All commands are in [RUN-LAB4.md](../RUN-LAB4.md).
 
 ### Hashed tokens (optional, beyond the assignment)
 
@@ -115,12 +91,12 @@ pbkdf2-sha256$600000$<salt, base64>$<key, base64>  teacher grades,news
   and remembers the match; an edit, a rotation or a removal empties that memory, so the next publish sees it.
 - An older file with plain-text tokens keeps working, and the broker logs a warning. `broker admin publishers hash`
   (and `subscribers hash`) stores those tokens as hashes without changing them, so clients need no new token.
-- Limit: an unknown token is checked against every hashed line, about 70 ms per line on the Go broker. That is
+- Limit: an unknown token is checked against every hashed line, about 70 ms per line (measured on the earlier Go broker; the C# broker uses the same iteration count). That is
   fine for a class of a few publishers; a production broker would store a public key id with each line.
 
 ### Subscriber accounts: the broker remembers what you missed (optional, beyond the assignment)
 
-The named-subscriber catch-up above keeps its position in a file on the subscriber's computer. A
+The older named form (a third argument, no longer in the Go clients) kept the position in a file on the subscriber's computer. A
 subscriber that is only a session on a different computer each time has no such file, so the broker
 can keep the position instead. This is an **account**: a line in `subscribers.txt` next to `tokens.txt`,
 
@@ -190,9 +166,9 @@ subscriber http://localhost:8080 '*' - <bob's token>
 - **Closed and started again**: the subscriber logs in again on every topic and receives what it missed, in
   order, once. Each message is acknowledged after it is printed, so a message is not sent twice (at least once if
   a crash happens between printing and acknowledging).
-- The broker's files hold the positions of the account (`broker-data/.positions/<account>.json`, the newest id
-  it acknowledged per topic) and the messages (`broker-data/<topic>/messages.journal` and `messages.json`). The
-  secret in `subscribers.txt` stays a hash.
+- The broker's files hold the positions of the admin accounts (`broker-data/.positions/<account>.json`, the newest
+  id it acknowledged per topic). The messages, the interactive accounts and their subscriptions are in `lab4.db`
+  (see "Restart" below). The secret in `subscribers.txt` stays a hash.
 - **Errors are said in words.** An unknown account token prints `Login refused: the broker does not know this
   account token (401)` (Unauthenticated over gRPC), says how to fix it with `broker admin subscribers add`, and the
   subscriber exits with code 1. A topic the account may not read prints `This account may not read topic=... (403)`
@@ -202,7 +178,7 @@ subscriber http://localhost:8080 '*' - <bob's token>
 
 ### Managing publishers, accounts and topics: the admin commands (optional, beyond the assignment)
 
-Every broker (Go and C#, HTTP and gRPC) has an `admin` command that edits the tokens file and the
+Both brokers (HTTP and gRPC) have an `admin` command that edits the tokens file and the
 accounts file. It is a command on the server, not a network interface, so the API tables below
 and the gRPC contract are unchanged. The running broker reads both files at every use, so a change
 applies at once:
@@ -220,11 +196,10 @@ broker admin [-tokens tokens.txt] [-subscribers subscribers.txt] [-data broker-d
   topics                                        (the stored topics, their sizes and owners, read-only)
 ```
 
-Go: `go run ./broker admin publishers list`. C# HTTP: `dotnet run -- admin publishers list` (the C#
-HTTP broker's own arguments are the listen prefix, then the tokens file and the accounts file).
-C# gRPC: `dotnet run -- admin publishers list`. The four brokers print the same text. The options may be written
-`-tokens` or `--tokens`; the defaults are `tokens.txt`, `subscribers.txt` and `broker-data` in the current folder
-(the C# ones also read `TOKENS_FILE` and `SUBSCRIBERS_FILE`).
+From the built program: `dist/<system>-<processor>/lab4-http-broker admin publishers list` (or `lab4-grpc-broker`);
+from the source: `dotnet run --project part1-http/broker -- admin publishers list`. The two brokers print the same
+text. The options may be written `-tokens` or `--tokens`; the defaults are `tokens.txt`, `subscribers.txt` and
+`broker-data` in the current folder (`TOKENS_FILE`, `SUBSCRIBERS_FILE` and `BROKER_DATA` also work).
 
 - `add` (when no token is given) and `rotate` make a random token (`tok-` or `sub-` and 32 hex digits) and print it once;
   `list` shows `hashed` for every stored secret (a plain-text token from an older file is shown masked).
@@ -236,30 +211,15 @@ C# gRPC: `dotnet run -- admin publishers list`. The four brokers print the same 
 
 ## Part 1 — HTTP
 
-C# broker (run from `part1-http/broker`, where the token file goes):
+Broker (C#; run from `part1-http/broker`, where the token file goes):
 
 ```powershell
 cd part1-http/broker
 copy ..\..\tokens.example.txt tokens.txt
-dotnet run -- http://localhost:8080/            # optional 2nd and 3rd argument: tokens file, accounts file
+dotnet run -- -addr 127.0.0.1:8080              # also: -data <folder> -tokens <file> -subscribers <file>
 ```
 
-Go broker (run from `part1-http/go`, needs Go 1.24 or later):
-
-```powershell
-cd part1-http/go
-copy ..\..\tokens.example.txt tokens.txt
-go run ./broker -addr :8080
-```
-
-Subscriber and publisher, from this folder (either language, either broker):
-
-```powershell
-dotnet run --project part1-http/subscriber -- http://localhost:8080 grades
-dotnet run --project part1-http/publisher -- http://localhost:8080 grades teacher tok-teacher
-```
-
-Go clients (from `part1-http/go`):
+Subscriber and publisher (Go; run from `part1-http/go`, Go 1.24 or later):
 
 ```powershell
 go run ./subscriber http://localhost:8080 grades
@@ -275,10 +235,10 @@ API:
 | `GET /topics` | 200 OK, topics and sizes |
 | `POST /topics/{topic}/ack` | 204, optional: an account subscriber acknowledges the message `{"id":N}` (see "Subscriber accounts") |
 
-- Input rules (both languages): a topic name is 1–64 letters, digits, `_` or `-` (anything else is 400, and a
+- Input rules: a topic name is 1–64 letters, digits, `_` or `-` (anything else is 400, and a
   topic that is only subscribed to creates no folder); a publish needs a JSON body with a non-empty `body`
   (400 otherwise), at most 1 MiB (413); a wrong method on a known path is 405 with an `Allow` header.
-  A publisher that is too slow sending its body gets 408 (Go and C#: 30 seconds, `Connection: close`), and a broken connection never
+  A publisher that is too slow sending its body gets 408 (30 seconds, `Connection: close`), and a broken connection never
   stops the broker. Ctrl+C stops the broker with a log line and exit code 0, and a port that is already in
   use ends it with a clear error and exit code 1.
 - Publish saves the message, queues it and answers at once; a background delivery
@@ -286,16 +246,16 @@ API:
   thread writes it out.
 - A subscriber that disappears does not stop delivery to the others. It is removed when a
   write to it fails. A slow subscriber keeps its messages and does not hold up the others.
-  The Go broker also removes a subscriber whose write stalls for 30 seconds. The C# broker has
-  no write timeout, so a subscriber that never reads again stays until its connection fails.
-- Restart: each accepted message is appended to `broker-data/<topic>/messages.journal` and
-  flushed to disk before the publish is answered; a failed write answers 500 and the message is
-  dropped. Every 100 messages the topic is written to `messages.json` through a temp file and
-  renamed over the old one, and the journal is emptied. On start the broker loads `messages.json`,
-  replays the journal lines it does not hold yet, and continues the ids. A last journal line cut
-  short by a crash is dropped. If `messages.json` cannot be read, or the journal has a damaged line
-  or an id gap, the broker logs an error and refuses publishes to that topic (500 / `Internal`), so
-  no file is overwritten.
+  The broker has no write timeout, so a subscriber that never reads again stays until its connection fails.
+- Restart: each accepted message is written to `lab4.db` in the data folder (SQLite, write-ahead log, flushed
+  before the answer) in a transaction that gives it the next id of its topic. A failed write answers 500 and
+  nothing is stored. On start the broker reads the messages from the database and continues the ids. A topic
+  that has no messages in the database yet gets the messages of its folder from before the database
+  (`messages.json` and `messages.journal`), once. If one of those files cannot be read, the broker logs an error
+  and refuses publishes to that topic (500 / `Internal`), and the file is not overwritten.
+- The HTTP and the gRPC broker of one folder share `lab4.db`: a message written by one is delivered to the
+  subscribers of the other within about 200 ms, and both see the same accounts, topics and subscriptions.
+  The accounts that `accounts.json` held (from before the database) are imported once, when the database has none.
 - Tokens: missing or unknown token → 401 + `WWW-Authenticate: Bearer`; a topic the token may not use → 403
   (see "Topic creation and ownership" for `*`).
   The sender is the token's owner; a `sender` field in the body is ignored.
@@ -303,36 +263,23 @@ API:
   To accept LAN connections on Windows, run once as Administrator:
   `powershell -ExecutionPolicy Bypass -File enable-lan-http.ps1` (adds the
   `HttpListener` URL ACL and the firewall rule), then start the broker with
-  `http://+:8080/` (on Linux/Docker `http://+:8080/` works directly).
+  `http://+:8080/` (on Linux/Docker `http://+:8080/` works directly). `-addr 0.0.0.0:8080` is the same thing
+  and, when Windows refuses the wildcard without the ACL, the broker says so and listens on `127.0.0.1` instead.
 
 ## Part 2 — gRPC
 
-C# broker (run from `part2-grpc/broker`, where the token file goes):
+Broker (C#; run from `part2-grpc/broker`, where the token file goes):
 
 ```powershell
 cd part2-grpc/broker
 copy ..\..\tokens.example.txt tokens.txt
-dotnet run                 # port 5000; another port: dotnet run -- 5001
+dotnet run -- -addr 127.0.0.1:5000        # also: -data <folder> -tokens <file> -subscribers <file>; dotnet run -- 5001 sets only the port
 ```
 
-Go broker (run from `part2-grpc/go`, needs Go 1.26 or later; `go.mod` says so):
+Subscriber and publisher (Go; run from `part2-grpc/go`, Go 1.26 or later; they take `host:port`, not a URL):
 
 ```powershell
 cd part2-grpc/go
-copy ..\..\tokens.example.txt tokens.txt
-go run ./broker -addr :5000
-```
-
-Subscriber and publisher, from this folder (either language, either broker):
-
-```powershell
-dotnet run --project part2-grpc/subscriber -- http://localhost:5000 grades
-dotnet run --project part2-grpc/publisher -- http://localhost:5000 grades teacher tok-teacher
-```
-
-Go clients (from `part2-grpc/go`; they take `host:port`, not a URL):
-
-```powershell
 go run ./subscriber localhost:5000 grades
 go run ./publisher localhost:5000 grades teacher tok-teacher
 ```
@@ -368,6 +315,17 @@ docker compose run --rm publisher-grpc
 ```
 
 ## Verified
+
+The project now has one broker (C#) and one set of clients (Go) for each protocol. The rounds below were run
+on earlier layouts (a Go broker and C# clients also existed); the numbers of the current layout are in round 8.
+Where a line speaks of "four brokers", "Go or C#" or "both brokers", read it as that history.
+
+- Round 8 (the Windows PC; the single-implementation layout: C# brokers, Go publishers and subscribers): the guided
+  demo passes **44 of 44** for both protocols with `run-lab4.ps1 demo both`, `tests/runner_smoke.py` passes
+  48 of 48 on both startup scripts, and `tests/lab4_suite.py` passes **227 of 227** against the same programs
+  (the admin CLI, HTTP input rules, two publishers into one topic, a stalled subscriber, accounts with real clients,
+  topic creation and ownership, hashed secrets, `*` accounts, the shell commands, and the busy-port check). A second broker started on a port that is
+  already in use now ends with an error without touching the stored messages (it binds the port before it loads them).
 
 - Round 7 (the Windows PC; code of this round): the suite passes **353 of 354** on the first full run, the
   one failure being the C# HTTP broker's Ctrl+Break exit, which was then fixed; the robustness phase passes 42 of 42
@@ -447,6 +405,6 @@ two-device run"). They were re-tested across the Android phone and the Windows P
 on 2026-12-03; see
 [Lab4/evidence/cross-device-android-2026-12-03/](./evidence/cross-device-android-2026-12-03/README.md).
 
-For a guided local test, use the [manual runner](../RUN-LAB4.md):
-`~/run-lab4.sh demo both` on the phone, or `.\run-lab4.ps1 demo both` on Windows.
+For a guided local test, use the [runner](../RUN-LAB4.md) and the steps in [LAB4-MANUAL-TEST.md](../LAB4-MANUAL-TEST.md):
+`./run-lab4.sh broker` on the PC, then `subscriber` and `publisher` in two more windows (`.\run-lab4.cmd` on Windows).
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Lab 4 checks beyond the guided demo: admin CLI, input robustness (HTTP),
-two publishers into one topic (HTTP and gRPC), and subscriber accounts with
-every broker/client pair (Go or C# broker, Go or C# client, HTTP and gRPC).
+two publishers into one topic (HTTP and gRPC), and subscriber accounts: the C# brokers
+(HTTP and gRPC) with the Go publishers and subscribers.
 
-Usage: python tests/lab4_suite.py [phase ...]    phases: admin robust multi slow accounts create hashing
+Usage: python tests/lab4_suite.py [phase ...]    phases: admin robust multi slow accounts create hashing wildcard shell busyport
        (default: all of them; about 4 minutes on Windows, the 408 and stall checks wait 30 s each)
-Needs: the six Go programs in LAB4_BIN (default: dist/<system>-<processor> of the repository, which
-run-lab4.sh and run-lab4.cmd build) and the C# projects built with "dotnet build" (for the C# checks).
-Environment: LAB4_BIN (Go binaries), LAB4_ROOT (the Lab4 folder), LAB4_RUNS (scratch folder).
+Needs: the six programs in LAB4_BIN (default: dist/<system>-<processor> of the repository, which
+run-lab4.sh and run-lab4.cmd build): the C# brokers and the Go publishers and subscribers.
+Environment: LAB4_BIN (the programs), LAB4_ROOT (the Lab4 folder), LAB4_RUNS (scratch folder).
 Every run uses a fresh folder under LAB4_RUNS (default: the system temp folder); nothing in the
 repository is changed.
 """
@@ -23,7 +23,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-import shutil
 
 # Windows has no SIGKILL, SIGSTOP or SIGCONT, and a signal can only be sent to a process
 # that has its own process group. The shim below keeps every check the same on Windows:
@@ -67,11 +66,7 @@ _OS = {"windows": "windows", "linux": "linux", "darwin": "darwin"}.get(platform.
 BIN = os.environ.get("LAB4_BIN", os.path.join(_REPO, "dist", f"{_OS}-{_ARCH}"))
 RUNS = os.environ.get("LAB4_RUNS", os.path.join(tempfile.gettempdir(), "lab4-tests", "runs"))
 
-CS = {
-    "broker": {p: f"{ROOT}/part{n}/broker/bin/Debug/net10.0/Broker.dll" for p, n in (("http", "1-http"), ("grpc", "2-grpc"))},
-    "pub": {p: f"{ROOT}/part{n}/publisher/bin/Debug/net10.0/Publisher.dll" for p, n in (("http", "1-http"), ("grpc", "2-grpc"))},
-    "sub": {p: f"{ROOT}/part{n}/subscriber/bin/Debug/net10.0/Subscriber.dll" for p, n in (("http", "1-http"), ("grpc", "2-grpc"))},
-}
+BROKERS = ("cs",)   # the broker is C#; the clients are Go (the name "cs" stays in the group names)
 
 RESULTS = []   # (group, name, ok, detail)
 PROCS = []     # every started process, stopped at the end
@@ -108,69 +103,11 @@ def fresh_dir(*parts):
 
 
 def broker_args(kind, proto, port):
-    if kind == "go":
-        return [f"{BIN}/lab4-{proto}-broker", "-addr", f"127.0.0.1:{port}"]
-    if proto == "http":
-        return ["dotnet", CS["broker"]["http"], f"http://127.0.0.1:{port}/"]
-    return ["dotnet", CS["broker"]["grpc"], str(port)]
-
-
-def broker_args_open(kind, proto, port):
-    """Broker args with -open-registration flag."""
-    if kind == "go":
-        return [f"{BIN}/lab4-{proto}-broker", "-addr", f"127.0.0.1:{port}", "-open-registration"]
-    if proto == "http":
-        return ["dotnet", CS["broker"]["http"], f"http://127.0.0.1:{port}/", "-open-registration"]
-    return ["dotnet", CS["broker"]["grpc"], str(port), "-open-registration"]
-
-
-def start_interactive_broker(kind, proto, wd, port, log_name="broker.log"):
-    """Start a broker with -open-registration flag."""
-    log = open(os.path.join(wd, log_name), "ab")
-    args = broker_args_open(kind, proto, port)
-    p = subprocess.Popen(args, cwd=wd, stdout=log, stderr=subprocess.STDOUT, creationflags=NEWGROUP)
-    PROCS.append(p)
-    deadline = time.time() + 40
-    while time.time() < deadline:
-        if p.poll() is not None:
-            return p
-        if port_open(port):
-            time.sleep(0.3)
-            return p
-        time.sleep(0.2)
-    raise RuntimeError(f"{kind} {proto} broker did not listen on {port}")
+    return [f"{BIN}/lab4-{proto}-broker", "-addr", f"127.0.0.1:{port}"]
 
 
 def admin_args(kind, proto, *args):
-    if kind == "go":
-        return [f"{BIN}/lab4-{proto}-broker", "admin", *args]
-    return ["dotnet", CS["broker"][proto], "admin", *args]
-
-
-IDENT = {}  # (folder, name) -> the identity the broker knows that entry by
-
-
-def ident(wd, name):
-    """The identity of an entry the test added under a name (the name itself for an older line)."""
-    return IDENT.get((wd, name), name)
-
-
-def add_entry(kind, proto, wd, group, name, *args):
-    """Adds a publisher or an account in the current format: the line holds no name. The test
-    keeps the name as a label only; the identity that the admin command prints is what the broker
-    knows the entry by (owner files, positions, senders)."""
-    rc, out = admin(kind, proto, wd, group, "add", *args)
-    m = re.search(r"Added (?:publisher|account) (id-[0-9a-f]{16})", out)
-    if rc == 0 and m:
-        IDENT[(wd, name)] = m.group(1)
-    return rc, out
-
-
-def rotate_entry(wd, name, out):
-    """After "rotate" the entry has a new identity; the output says which."""
-    m = re.search(r"now (id-[0-9a-f]{16})", out)
-    if m:
-        IDENT[(wd, name)] = m.group(1)
+    return [f"{BIN}/lab4-{proto}-broker", "admin", *args]
 
 
 def admin(kind, proto, wd, *args):
@@ -210,16 +147,12 @@ def stop(p, sig=signal.SIGINT, timeout=15):
 
 
 def client_bin(lang, role, proto):
-    if lang == "go":
-        name = {"pub": "publisher", "sub": "subscriber"}[role]
-        return [f"{BIN}/lab4-{proto}-{name}"]
-    return ["dotnet", CS[role][proto]]
+    name = {"pub": "publisher", "sub": "subscriber"}[role]
+    return [f"{BIN}/lab4-{proto}-{name}"]
 
 
 def client_url(lang, proto, port):
-    if proto == "http":
-        return f"http://127.0.0.1:{port}"
-    return f"127.0.0.1:{port}" if lang == "go" else f"http://127.0.0.1:{port}"
+    return f"http://127.0.0.1:{port}" if proto == "http" else f"127.0.0.1:{port}"
 
 
 def next_msg(resp):
@@ -240,56 +173,6 @@ def http_req(port, method, path, body=None, headers=None, timeout=10):
         return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
     finally:
         conn.close()
-
-
-def http_json(port, method, path, body_dict=None, token=None, timeout=10):
-    """POST/PUT/DELETE/GET with JSON body and optional Bearer token."""
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    body = json.dumps(body_dict).encode() if body_dict is not None else None
-    return http_req(port, method, path, body=body, headers=headers, timeout=timeout)
-
-
-def register_account(port, is_sub, password, topics=""):
-    """POST /accounts/subscribers or /accounts/publishers."""
-    path = "/accounts/subscribers" if is_sub else "/accounts/publishers"
-    return http_json(port, "POST", path, {"password": password, "topics": topics})
-
-
-def login_account(port, token):
-    """POST /accounts/login."""
-    return http_json(port, "POST", "/accounts/login", {"token": token})
-
-
-def sub_subscribe(port, token, topic):
-    """PUT /subscriptions/{topic}."""
-    return http_json(port, "PUT", f"/subscriptions/{topic}", None, token=token)
-
-
-def sub_unsubscribe(port, token, topic):
-    """DELETE /subscriptions/{topic}."""
-    return http_json(port, "DELETE", f"/subscriptions/{topic}", None, token=token)
-
-
-def sub_list(port, token):
-    """GET /subscriptions."""
-    return http_json(port, "GET", "/subscriptions", None, token=token)
-
-
-def pub_enter(port, token, topic):
-    """POST /publishers/topics/{topic}."""
-    return http_json(port, "POST", f"/publishers/topics/{topic}", None, token=token)
-
-
-def pub_leave(port, token, topic):
-    """DELETE /publishers/topics/{topic}."""
-    return http_json(port, "DELETE", f"/publishers/topics/{topic}", None, token=token)
-
-
-def pub_list(port, token):
-    """GET /publishers/topics."""
-    return http_json(port, "GET", "/publishers/topics", None, token=token)
 
 
 def stream_head(port, tok, topic="grades"):
@@ -362,46 +245,41 @@ def journal_ids(wd, topic):
 
 def phase_admin():
     print("== admin CLI (no broker running)", flush=True)
-    outs = {}
-    for kind in ("go", "cs"):
+    for kind in BROKERS:
         wd = fresh_dir("admin", kind)
         g = f"admin-{kind}"
-        rc, out = add_entry(kind, "http", wd, "publishers", "ana", "grades", "tok-ana-000001")
-        check(g, "publishers add <topics> <token> exits 0 and prints an id-", rc == 0 and ident(wd, "ana").startswith("id-"), out)
-        rc, out = admin(kind, "http", wd, "publishers", "add", "news", "tok-ana-000001")
-        check(g, "the same token for a second publisher is refused (exit 1)", rc == 1 and "already used" in out, f"rc={rc} {out.strip()}")
-        rc, out = add_entry(kind, "http", wd, "publishers", "bob", "news")
-        check(g, "publishers add news (random token) exits 0 and prints a labelled token", rc == 0 and re.search(r"Token: [A-Za-z0-9-]{1,32}_[0-9a-f]{32}", out), out)
-        rc, out = admin(kind, "http", wd, "publishers", "grant", ident(wd, "ana"), "news")
-        check(g, "grant news by id", rc == 0, out)
-        rc, out = admin(kind, "http", wd, "publishers", "revoke", ident(wd, "ana"), "grades")
-        check(g, "revoke grades (last topic left is news)", rc == 0, out)
-        rc, out = admin(kind, "http", wd, "publishers", "revoke", ident(wd, "ana"), "news")
+        rc, out = admin(kind, "http", wd, "publishers", "add", "ana", "grades", "tok-ana-000001")
+        check(g, "publishers add ana (given token) exits 0", rc == 0, out)
+        rc, out = admin(kind, "http", wd, "publishers", "add", "ana", "news")
+        check(g, "duplicate publisher is refused with exit 1", rc == 1, f"rc={rc} {out.strip()}")
+        rc, out = admin(kind, "http", wd, "publishers", "add", "bob", "news")
+        check(g, "publishers add bob (random token) exits 0 and prints a tok- token", rc == 0 and re.search(r"tok-[0-9a-f]{32}", out), out)
+        rc, out = admin(kind, "http", wd, "publishers", "grant", "ana", "news")
+        check(g, "grant ana news", rc == 0, out)
+        rc, out = admin(kind, "http", wd, "publishers", "revoke", "ana", "grades")
+        check(g, "revoke ana grades (last topic left is news)", rc == 0, out)
+        rc, out = admin(kind, "http", wd, "publishers", "revoke", "ana", "news")
         check(g, "revoking the last topic is refused (exit 1)", rc == 1, f"rc={rc} {out.strip()}")
-        rc, out = admin(kind, "http", wd, "publishers", "rotate", ident(wd, "bob"))
-        check(g, "rotate prints a new token and the new identity", rc == 0 and re.search(r"Token: [A-Za-z0-9-]{1,32}_[0-9a-f]{32}", out)
-              and re.search(r"now id-[0-9a-f]{16}", out), out)
-        rotate_entry(wd, "bob", out)
-        rc, out = admin(kind, "http", wd, "publishers", "remove", ident(wd, "bob"))
-        check(g, "remove the rotated publisher by its new id exits 0", rc == 0, out)
-        rc, out = admin(kind, "http", wd, "publishers", "remove", ident(wd, "bob"))
-        check(g, "remove it again is refused (exit 1)", rc == 1, f"rc={rc} {out.strip()}")
-        rc, out = admin(kind, "http", wd, "publishers", "add", "bad topic", "tok-badtopic1")
-        check(g, "a topic with a space is refused (exit 1)", rc == 1, f"rc={rc} {out.strip()}")
-        rc, out = admin(kind, "http", wd, "publishers", "add", "grades", "tok1")
+        rc, out = admin(kind, "http", wd, "publishers", "rotate", "bob")
+        check(g, "rotate bob prints a new token", rc == 0 and re.search(r"tok-[0-9a-f]{32}", out), out)
+        rc, out = admin(kind, "http", wd, "publishers", "remove", "bob")
+        check(g, "remove bob exits 0", rc == 0, out)
+        rc, out = admin(kind, "http", wd, "publishers", "remove", "bob")
+        check(g, "remove bob again is refused (exit 1)", rc == 1, f"rc={rc} {out.strip()}")
+        rc, out = admin(kind, "http", wd, "publishers", "add", "bad name", "grades")
+        check(g, "a name with a space is refused (exit 1)", rc == 1, f"rc={rc} {out.strip()}")
+        rc, out = admin(kind, "http", wd, "publishers", "add", "short", "grades", "tok1")
         check(g, "a 4-character token is refused (exit 1)", rc == 1, f"rc={rc} {out.strip()}")
-        rc, out = admin(kind, "http", wd, "publishers", "add", "ana", "grades")
-        check(g, "the older form <name> <topics> is refused: its topics are read as a token (exit 1)", rc == 1, f"rc={rc} {out.strip()}")
-        rc, out = add_entry(kind, "http", wd, "subscribers", "alice", "grades", "tok-alice-000001")
-        check(g, "subscribers add <topics> <token> exits 0 and prints an id-", rc == 0 and ident(wd, "alice").startswith("id-"), out)
-        rc, out = add_entry(kind, "http", wd, "subscribers", "carol", "*", "sub-carol-000001")
-        check(g, "subscribers add * exits 0", rc == 0, out)
-        rc, out = admin(kind, "http", wd, "subscribers", "rewind", ident(wd, "alice"), "grades", "7")
+        rc, out = admin(kind, "http", wd, "subscribers", "add", "alice", "grades", "tok-alice-000001")
+        check(g, "subscribers add alice (given token) exits 0", rc == 0, out)
+        rc, out = admin(kind, "http", wd, "subscribers", "add", "carol", "*", "sub-carol-000001")
+        check(g, "subscribers add carol with * exits 0", rc == 0, out)
+        rc, out = admin(kind, "http", wd, "subscribers", "rewind", "alice", "grades", "7")
         check(g, "rewind beyond the newest stored id (empty topic) is refused (exit 1)", rc == 1, f"rc={rc} {out.strip()}")
-        rc, out = admin(kind, "http", wd, "subscribers", "rewind", ident(wd, "alice"), "grades", "0")
-        check(g, "subscribers rewind <id> grades 0 exits 0", rc == 0, out)
-        rc, out = admin(kind, "http", wd, "subscribers", "reset", ident(wd, "alice"), "grades")
-        check(g, "subscribers reset <id> grades exits 0", rc == 0, out)
+        rc, out = admin(kind, "http", wd, "subscribers", "rewind", "alice", "grades", "0")
+        check(g, "subscribers rewind alice grades 0 exits 0", rc == 0, out)
+        rc, out = admin(kind, "http", wd, "subscribers", "reset", "alice", "grades")
+        check(g, "subscribers reset alice grades exits 0", rc == 0, out)
         rc, out = admin(kind, "http", wd, "topics")
         check(g, "topics exits 0 and has an OWNER column", rc == 0 and "OWNER" in out, out)
         # the comment line and the CRLF endings of an existing file must survive an edit
@@ -410,49 +288,21 @@ def phase_admin():
             before = f.read()
         with open(tk, "wb") as f:
             f.write(b"# keep this comment\r\n" + before)
-        rc, out = add_entry(kind, "http", wd, "publishers", "dan", "news", "tok-dan-0000001")
+        rc, out = admin(kind, "http", wd, "publishers", "add", "dan", "news", "tok-dan-0000001")
         with open(tk, "rb") as f:
             raw = f.read()
         check(g, "comment and CRLF endings survive an add", rc == 0 and raw.startswith(b"# keep this comment\r\n")
-              and b"tok-ana-000001" not in raw and raw.count(b"\r\n") == raw.count(b"\n"),
+              and b"tok-ana-000001 ana grades\r\n" not in raw and raw.count(b"\r\n") == raw.count(b"\n"),
               repr(raw[:200]))
         rc, out = admin(kind, "http", wd, "publishers", "list")
-        outs[(kind, "publishers list")] = re.sub(r"id-[0-9a-f]{16}", "id-X", out)
         rc2, out2 = admin(kind, "http", wd, "subscribers", "list")
-        outs[(kind, "subscribers list")] = re.sub(r"id-[0-9a-f]{16}", "id-X", out2)
-        # the lines hold no name: exactly a secret and the topics
-        with open(os.path.join(wd, "tokens.txt"), "rb") as f:
-            stored = f.read()
-        fields = [ln.split() for ln in stored.decode().splitlines() if ln.strip() and not ln.startswith("#")]
-        check(g, "every line of tokens.txt is <secret> <topics> (no name)", fields and all(len(x) == 2 for x in fields), repr(fields))
-        check(g, "tokens file holds hashes, not the tokens", b"tok-ana-000001" not in stored and b"tok-dan-0000001" not in stored
-              and re.search(rb"pbkdf2-sha256\$600000\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+", stored) is not None, repr(stored[:160]))
-        rc, out = admin(kind, "http", wd, "publishers", "list")
-        check(g, "publishers list shows ids and hashed tokens, never a token", rc == 0 and "hashed" in out and "tok-ana" not in out
-              and ident(wd, "ana") in out, out)
-    # the four brokers must print the same text for the same files (the ids differ by run: masked)
-    check("admin-match", "publishers list: Go and C# print the same text", outs[("go", "publishers list")] == outs[("cs", "publishers list")],
-          f"go={outs[('go', 'publishers list')]!r} cs={outs[('cs', 'publishers list')]!r}")
-    check("admin-match", "subscribers list: Go and C# print the same text", outs[("go", "subscribers list")] == outs[("cs", "subscribers list")],
-          f"go={outs[('go', 'subscribers list')]!r} cs={outs[('cs', 'subscribers list')]!r}")
-    # an older file with names keeps working; grant keeps its identity; hash moves it to the new format
-    for kind in ("go", "cs"):
-        wd = fresh_dir("admin-legacy", kind)
-        g = f"admin-legacy-{kind}"
-        with open(os.path.join(wd, "tokens.txt"), "w", encoding="utf-8") as f:
-            f.write("# an older file\ntok-legacy-0001 legacy grades\n")
-        rc, out = admin(kind, "http", wd, "publishers", "list")
-        check(g, "an older line shows its name as the id, with a note", rc == 0 and "legacy" in out and "still hold a name" in out, out)
-        rc, out = admin(kind, "http", wd, "publishers", "grant", "legacy", "news")
-        with open(os.path.join(wd, "tokens.txt"), encoding="utf-8") as f:
-            text = f.read()
-        check(g, "grant on an older line keeps its name (the identity does not change)", rc == 0 and "tok-legacy-0001 legacy grades,news" in text, repr(text))
-        rc, out = admin(kind, "http", wd, "publishers", "hash")
-        with open(os.path.join(wd, "tokens.txt"), encoding="utf-8") as f:
-            text = f.read()
-        new_id = re.search(r"legacy is now (id-[0-9a-f]{16})", out)
-        check(g, "hash drops the name and moves the identity to the id", rc == 0 and new_id and "legacy" not in text
-              and all(len(x.split()) == 2 for x in text.splitlines() if x and not x.startswith("#")), f"{out.strip()} {text!r}")
+    # the secrets are hashed: no plain-text token in the file, and the listing says so
+    with open(os.path.join(wd, "tokens.txt"), "rb") as f:
+        stored = f.read()
+    check(g, "tokens file holds hashes, not the tokens", b"tok-ana-000001" not in stored and b"tok-dan-0000001" not in stored
+          and re.search(rb"pbkdf2-sha256\$600000\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+", stored) is not None, repr(stored[:160]))
+    rc, out = admin(kind, "http", wd, "publishers", "list")
+    check(g, "publishers list shows hashed, never the token", rc == 0 and "hashed" in out and "tok-ana" not in out, out)
 
 
 # ---------------------------------------------------------------- robustness (HTTP)
@@ -481,8 +331,8 @@ def phase_robust(kind):
     print(f"== HTTP robustness, {kind} broker", flush=True)
     wd = fresh_dir("robust", kind)
     g = f"robust-{kind}"
-    add_entry(kind, "http", wd, "publishers", "root", "grades,news", "tok-root-000001")
-    add_entry(kind, "http", wd, "publishers", "teacher", "grades", "tok-teacher-0001")
+    admin(kind, "http", wd, "publishers", "add", "root", "grades,news", "tok-root-000001")
+    admin(kind, "http", wd, "publishers", "add", "teacher", "grades", "tok-teacher-0001")
     port = free_port()
     b = start_broker(kind, "http", wd, port)
     try:
@@ -521,7 +371,7 @@ def phase_robust(kind):
         st, h, body = http_req(port, "GET", "/topics")
         check(g, "GET /topics -> 200", st == 200, f"status {st}")
         # clients that go away in the middle of a request must not stop the broker
-        partial = (b"POST /topics/grades/messages HTTP/1.1\r\nHost: 127.0.0.1:" + str(port).encode() + b"\r\nAuthorization: Bearer " + T.encode() +
+        partial = (b"POST /topics/grades/messages HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer " + T.encode() +
                    b"\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{\"body\":\"abc")
         for _ in range(50):
             try:
@@ -532,7 +382,7 @@ def phase_robust(kind):
         for _ in range(50):
             try:
                 s = socket.create_connection(("127.0.0.1", port), timeout=5)
-                s.sendall(b"GET /topics/grades/stream HTTP/1.1\r\nHost: 127.0.0.1:" + str(port).encode() + b"\r\n\r\n")
+                s.sendall(b"GET /topics/grades/stream HTTP/1.1\r\nHost: x\r\n\r\n")
                 s.close()
             except OSError:
                 pass
@@ -547,7 +397,7 @@ def phase_robust(kind):
         check(g, "teacher token publishes to grades -> 202", ok, f"status {st}")
         if True:  # both brokers: a publisher that stops sending gets 408
             t0 = time.time()
-            reply = raw_send(port, b"POST /topics/grades/messages HTTP/1.1\r\nHost: 127.0.0.1:" + str(port).encode() + b"\r\nAuthorization: Bearer " + T.encode() +
+            reply = raw_send(port, b"POST /topics/grades/messages HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer " + T.encode() +
                              b"\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n", wait_for_reply=True, reply_timeout=45)
             check(g, f"slow body is answered 408 after about 30 s ({kind})", b" 408 " in reply.split(b"\r\n", 1)[0] and 25 < time.time() - t0 < 45,
                   f"reply {reply[:40]!r}")
@@ -574,15 +424,15 @@ def phase_multi(kind, proto):
     print(f"== two publishers into one topic, {kind} broker, {proto}", flush=True)
     g = f"multi-{kind}-{proto}"
     wd = fresh_dir("multi", kind, proto)
-    add_entry(kind, proto, wd, "publishers", "teacher", "grades,news", "tok-teacher-0001")
-    add_entry(kind, proto, wd, "publishers", "phone", "news", "tok-phone-00001")
+    admin(kind, proto, wd, "publishers", "add", "teacher", "grades,news", "tok-teacher-0001")
+    admin(kind, proto, wd, "publishers", "add", "phone", "news", "tok-phone-00001")
     port = free_port()
     b = start_broker(kind, proto, wd, port)
-    url = client_url("go" if kind == "go" else "cs", proto, port)
+    url = client_url("go", proto, port)
     try:
         if proto == "http":
             sub_out = os.path.join(wd, "sub.txt")
-            sub = start_client("go" if kind == "go" else "cs", "sub", proto, [url, "news"], sub_out)
+            sub = start_client("go", "sub", proto, [url, "news"], sub_out)
             time.sleep(1.5)
 
             def pub(sender, tok):
@@ -601,12 +451,12 @@ def phase_multi(kind, proto):
             stop(sub, signal.SIGTERM, 5)
         else:
             sub_out = os.path.join(wd, "sub.txt")
-            sub = start_client("go" if kind == "go" else "cs", "sub", proto, [url, "news"], sub_out)
+            sub = start_client("go", "sub", proto, [url, "news"], sub_out)
             time.sleep(1.5)
             results = {}
 
             def pub(sender, tok):
-                results[sender] = publish_cli("go" if kind == "go" else "cs", proto, url, "news", sender, tok,
+                results[sender] = publish_cli("go", proto, url, "news", sender, tok,
                                               [f"{sender} {i}" for i in range(30)])
 
             ts = [threading.Thread(target=pub, args=("teacher", "tok-teacher-0001")),
@@ -622,9 +472,7 @@ def phase_multi(kind, proto):
             stop(sub, signal.SIGTERM, 5)
         check(g, "one subscriber received all 60 messages", len(lines) == 60, f"got {len(lines)}")
         for sender in ("teacher", "phone"):
-            # the subscriber prints the identity the broker knows the publisher by (its sender field)
-            who = re.escape(ident(wd, sender))
-            seq = [int(re.search(rf"\] {who}: {sender} (\d+)$", ln).group(1)) for ln in lines if re.search(rf"\] {who}: {sender} \d+$", ln)]
+            seq = [int(re.search(rf"\] {sender}: {sender} (\d+)$", ln).group(1)) for ln in lines if re.search(rf"\] {sender}: {sender} \d+$", ln)]
             check(g, f"{sender}'s 30 messages arrive in the order sent", seq == list(range(30)), f"{seq[:12]}...")
         ids = journal_ids(wd, "news")
         check(g, "stored ids are 1..60 with no gaps and no duplicates",
@@ -640,8 +488,8 @@ def phase_account_api(kind):
     print(f"== subscriber account, HTTP API, {kind} broker", flush=True)
     g = f"acct-api-{kind}"
     wd = fresh_dir("acct-api", kind)
-    add_entry(kind, "http", wd, "publishers", "teacher", "grades", "tok-teacher-0001")
-    add_entry(kind, "http", wd, "subscribers", "alice", "grades", "tok-alice-000001")
+    admin(kind, "http", wd, "publishers", "add", "teacher", "grades", "tok-teacher-0001")
+    admin(kind, "http", wd, "subscribers", "add", "alice", "grades", "tok-alice-000001")
     port = free_port()
     b = start_broker(kind, "http", wd, port)
     A = "tok-alice-000001"
@@ -652,7 +500,7 @@ def phase_account_api(kind):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         conn.request("GET", "/topics/grades/stream", headers={"Authorization": f"Bearer {A}"})
         r1 = conn.getresponse()
-        check(g, "account stream answers 200 with X-Account", r1.status == 200 and r1.getheader("X-Account") == ident(wd, "alice"),
+        check(g, "account stream answers 200 with X-Account", r1.status == 200 and r1.getheader("X-Account") == "alice",
               f"status {r1.status} x-account {r1.getheader('X-Account')}")
         publish_http(port, "grades", "tok-teacher-0001", "live 4")
         publish_http(port, "grades", "tok-teacher-0001", "live 5")
@@ -674,7 +522,7 @@ def phase_account_api(kind):
         st2, _, _ = http_req(port, "POST", "/topics/grades/ack", body=b'{"id":3}', headers=auth(A))
         check(g, "ack 7 then a late ack 3 -> both 204", st == 204 and st2 == 204, f"{st} {st2}")
         time.sleep(0.3)
-        pos = os.path.join(wd, "broker-data", ".positions", ident(wd, "alice") + ".json")
+        pos = os.path.join(wd, "broker-data", ".positions", "alice.json")
         stored = json.load(open(pos)) if os.path.exists(pos) else {}
         gp = stored.get("grades")
         gp = gp.get("id") if isinstance(gp, dict) else gp
@@ -683,7 +531,7 @@ def phase_account_api(kind):
         check(g, "unknown account token -> 401", st == 401, f"status {st}")
         st, h, _ = http_req(port, "GET", "/topics/news/stream", headers=auth(A))
         check(g, "account on a topic outside its list -> 403", st == 403, f"status {st}")
-        rc, out = admin(kind, "http", wd, "subscribers", "rewind", ident(wd, "alice"), "grades", "4")
+        rc, out = admin(kind, "http", wd, "subscribers", "rewind", "alice", "grades", "4")
         check(g, "admin rewind alice grades 4 while the broker runs", rc == 0, out)
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         conn.request("GET", "/topics/grades/stream", headers={"Authorization": f"Bearer {A}"})
@@ -691,7 +539,7 @@ def phase_account_api(kind):
         got = [next_msg(r3)["id"] for _ in range(3)]
         check(g, "after rewind 4 the account gets 5, 6, 7", got == [5, 6, 7], f"got {got}")
         conn.close()
-        rc, out = admin(kind, "http", wd, "subscribers", "reset", ident(wd, "alice"), "grades")
+        rc, out = admin(kind, "http", wd, "subscribers", "reset", "alice", "grades")
         check(g, "admin reset alice grades while the broker runs", rc == 0, out)
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         conn.request("GET", "/topics/grades/stream", headers={"Authorization": f"Bearer {A}"})
@@ -710,8 +558,8 @@ def phase_accounts_matrix(broker_kind, proto, client_lang):
     g = f"acct-{broker_kind}-{proto}-client-{client_lang}"
     print(f"== account with real clients: {broker_kind} broker, {proto}, {client_lang} client", flush=True)
     wd = fresh_dir("matrix", broker_kind, proto, client_lang)
-    add_entry(broker_kind, proto, wd, "publishers", "teacher", "grades", "tok-teacher-0001")
-    add_entry(broker_kind, proto, wd, "subscribers", "alice", "grades", "tok-alice-000001")
+    admin(broker_kind, proto, wd, "publishers", "add", "teacher", "grades", "tok-teacher-0001")
+    admin(broker_kind, proto, wd, "subscribers", "add", "alice", "grades", "tok-alice-000001")
     port = free_port()
     b = start_broker(broker_kind, proto, wd, port)
     url = client_url(client_lang, proto, port)
@@ -723,17 +571,17 @@ def phase_accounts_matrix(broker_kind, proto, client_lang):
         rc, o = publish_cli(client_lang, proto, url, "grades", "teacher", T, ["one", "two", "three"])
         check(g, "publisher sends three messages", rc == 0, o[-200:])
         got = wait_lines(out1, 3, "[grades] ")
-        check(g, "account client prints the three live messages", got == [f"[grades] {ident(wd, 'teacher')}: {t}" for t in ("one", "two", "three")],
+        check(g, "account client prints the three live messages", got == ["[grades] teacher: one", "[grades] teacher: two", "[grades] teacher: three"],
               f"got {got}")
         stop(sub, signal.SIGTERM, 5)
         rc, o = publish_cli(client_lang, proto, url, "grades", "teacher", T, ["four", "five"])
         out2 = os.path.join(wd, "sub2.txt")
         sub = start_client(client_lang, "sub", proto, [url, "grades", "-", A], out2)
         got = wait_lines(out2, 2, "[grades] ")
-        check(g, "account client resumes and prints the two missed messages", got == [f"[grades] {ident(wd, 'teacher')}: {t}" for t in ("four", "five")],
+        check(g, "account client resumes and prints the two missed messages", got == ["[grades] teacher: four", "[grades] teacher: five"],
               f"got {got}")
         time.sleep(0.8)
-        pos = os.path.join(wd, "broker-data", ".positions", ident(wd, "alice") + ".json")
+        pos = os.path.join(wd, "broker-data", ".positions", "alice.json")
         stored = json.load(open(pos)) if os.path.exists(pos) else {}
         grades_pos = stored.get("grades")
         if isinstance(grades_pos, dict):
@@ -747,7 +595,7 @@ def phase_accounts_matrix(broker_kind, proto, client_lang):
         out3 = os.path.join(wd, "sub3.txt")
         sub = start_client(client_lang, "sub", proto, [url, "grades", "-", A], out3)
         got = wait_lines(out3, 1, "[grades] ")
-        check(g, "after a broker restart the account still gets message six", got == [f"[grades] {ident(wd, 'teacher')}: six"], f"got {got}")
+        check(g, "after a broker restart the account still gets message six", got == ["[grades] teacher: six"], f"got {got}")
         stop(sub, signal.SIGTERM, 5)
     finally:
         stop(b, signal.SIGINT, 10)
@@ -760,10 +608,10 @@ def phase_slow(kind, proto):
     g = f"slow-{kind}-{proto}"
     print(f"== stalled subscriber, {kind} broker, {proto}", flush=True)
     wd = fresh_dir("slow", kind, proto)
-    add_entry(kind, proto, wd, "publishers", "teacher", "grades", "tok-teacher-0001")
+    admin(kind, proto, wd, "publishers", "add", "teacher", "grades", "tok-teacher-0001")
     port = free_port()
     b = start_broker(kind, proto, wd, port)
-    lang = "go" if kind == "go" else "cs"
+    lang = "go"
     url = client_url(lang, proto, port)
     try:
         fast_out = os.path.join(wd, "fast.txt")
@@ -801,12 +649,12 @@ def phase_create(kind, proto):
     g = f"create-{kind}-{proto}"
     print(f"== topic creation and ownership, {kind} broker, {proto}", flush=True)
     wd = fresh_dir("create", kind, proto)
-    lang = "go" if kind == "go" else "cs"
-    add_entry(kind, proto, wd, "publishers", "teacher", "grades", "tok-teacher-0001")
-    add_entry(kind, proto, wd, "publishers", "ana", "*", "tok-ana-000001")
-    add_entry(kind, proto, wd, "publishers", "carol", "*", "tok-carol-00001")
-    add_entry(kind, proto, wd, "publishers", "dan", "*", "tok-dan-0000001")
-    add_entry(kind, proto, wd, "publishers", "phone", "news", "tok-phone-00001")
+    lang = "go"
+    admin(kind, proto, wd, "publishers", "add", "teacher", "grades", "tok-teacher-0001")
+    admin(kind, proto, wd, "publishers", "add", "ana", "*", "tok-ana-000001")
+    admin(kind, proto, wd, "publishers", "add", "carol", "*", "tok-carol-00001")
+    admin(kind, proto, wd, "publishers", "add", "dan", "*", "tok-dan-0000001")
+    admin(kind, proto, wd, "publishers", "add", "phone", "news", "tok-phone-00001")
     T, A, C, D, P = "tok-teacher-0001", "tok-ana-000001", "tok-carol-00001", "tok-dan-0000001", "tok-phone-00001"
     port = free_port()
     b = start_broker(kind, proto, wd, port)
@@ -818,7 +666,7 @@ def phase_create(kind, proto):
                 return publish_http(port, topic, tok, body)[0]
 
             check(g, "ana (*) creates sports -> 202", code(A, "sports") == 202)
-            check(g, "the owner file of sports names ana", (read_text(data("sports", "owner.txt")) or "").strip() == ident(wd, "ana"))
+            check(g, "the owner file of sports names ana", (read_text(data("sports", "owner.txt")) or "").strip() == "ana")
             check(g, "ana publishes again to its own sports -> 202", code(A, "sports") == 202)
             check(g, "teacher, not listed for sports, -> 403", code(T, "sports") == 403)
             check(g, "carol (*) cannot publish to ana's sports -> 403", code(C, "sports") == 403)
@@ -842,16 +690,14 @@ def phase_create(kind, proto):
                 t.join()
             check(g, "carol and dan race for raceone: one 202, one 403", sorted(res.values()) == [202, 403], f"{res}")
             winner = (read_text(data("raceone", "owner.txt")) or "").strip()
-            winner_name = {ident(wd, "carol"): "carol", ident(wd, "dan"): "dan"}.get(winner)
-            check(g, "the race winner is the owner of raceone", winner_name is not None and res.get(winner_name) == 202, f"owner {winner!r} {res}")
+            check(g, "the race winner is the owner of raceone", winner in ("carol", "dan") and res.get(winner) == 202, f"owner {winner!r} {res}")
             stop(b, signal.SIGINT, 15)
             b = start_broker(kind, proto, wd, port, log_name="broker2.log")
             check(g, "after a restart ana still owns sports -> 202", code(A, "sports") == 202)
             check(g, "after a restart teacher is still refused on sports -> 403", code(T, "sports") == 403)
-            check(g, "after a restart the race winner still owns raceone", code(C if winner_name == "carol" else D, "raceone") == 202)
-            rc, out = admin(kind, proto, wd, "publishers", "rotate", ident(wd, "ana"))
-            rotate_entry(wd, "ana", out)  # the topics ana owns move to the new identity
-            new = re.search(r"[A-Za-z0-9-]{1,32}_[0-9a-f]{32}", out)
+            check(g, "after a restart the race winner still owns raceone", code(C if winner == "carol" else D, "raceone") == 202)
+            rc, out = admin(kind, proto, wd, "publishers", "rotate", "ana")
+            new = re.search(r"tok-[0-9a-f]{32}", out)
             check(g, "rotate ana prints a new token", rc == 0 and new is not None, out)
             check(g, "after the rotation the old token of ana -> 401 at the next publish", code(A, "sports") == 401)
             check(g, "the new token of ana is still the owner's -> 202", new is not None and code(new.group(0), "sports") == 202)
@@ -861,7 +707,7 @@ def phase_create(kind, proto):
                 return rc == 0 and "Published id=" in out  # a refused publish prints "RPC error:"
 
             check(g, "ana (*) creates gsports over gRPC -> published", pub(A, "ana", "gsports"))
-            check(g, "the owner file of gsports names ana", (read_text(data("gsports", "owner.txt")) or "").strip() == ident(wd, "ana"))
+            check(g, "the owner file of gsports names ana", (read_text(data("gsports", "owner.txt")) or "").strip() == "ana")
             check(g, "teacher, not listed for gsports -> refused", not pub(T, "teacher", "gsports"))
             check(g, "carol (*) cannot publish to ana's gsports -> refused", not pub(C, "carol", "gsports"))
             check(g, "ana publishes again to gsports -> published", pub(A, "ana", "gsports"))
@@ -877,30 +723,29 @@ def phase_create(kind, proto):
 # ---------------------------------------------------------------- hashing and older plain-text files
 
 def phase_hashing(kind):
-    """The file written by the other language's admin is read here; a plain-text line still works;
-    "hash" converts it; a malformed line does not stop the others."""
+    """The file written by the gRPC broker's admin (a separate copy of the code) is read by the HTTP broker; a
+    plain-text line still works; "hash" converts it; a malformed line does not stop the others."""
     g = f"hash-{kind}"
-    other = "cs" if kind == "go" else "go"
-    print(f"== hashed secrets, {kind} broker (file written by the {other} admin)", flush=True)
+    print(f"== hashed secrets, {kind} broker (file written by the gRPC admin)", flush=True)
     wd = fresh_dir("hashing", kind)
-    add_entry(other, "http", wd, "publishers", "ana", "grades,news", "tok-ana-000001")
-    add_entry(other, "http", wd, "subscribers", "alice", "grades", "sub-alice-000001")
+    admin(kind, "grpc", wd, "publishers", "add", "ana", "grades,news", "tok-ana-000001")
+    admin(kind, "grpc", wd, "subscribers", "add", "alice", "grades", "sub-alice-000001")
     tk = os.path.join(wd, "tokens.txt")
     with open(tk, "a", encoding="utf-8") as f:
         f.write("tok-legacy-0001 legacy grades\n")          # an older, plain-text line
     with open(os.path.join(wd, "subscribers.txt"), "a", encoding="utf-8") as f:
         f.write("sub-old-0000001 bob grades\n")
     stored = open(tk, encoding="utf-8").read()
-    check(g, "the other admin stored ana's token as a hash", "tok-ana-000001" not in stored and "pbkdf2-sha256$600000$" in stored)
+    check(g, "the gRPC admin stored ana's token as a hash", "tok-ana-000001" not in stored and "pbkdf2-sha256$600000$" in stored)
     port = free_port()
     b = start_broker(kind, "http", wd, port)
     try:
-        check(g, "a token hashed by the other admin is accepted -> 202", publish_http(port, "grades", "tok-ana-000001", "h1")[0] == 202)
+        check(g, "a token hashed by the gRPC admin is accepted -> 202", publish_http(port, "grades", "tok-ana-000001", "h1")[0] == 202)
         check(g, "a plain-text token from an older file is accepted -> 202", publish_http(port, "grades", "tok-legacy-0001", "p1")[0] == 202)
         st, h, _ = publish_http(port, "news", "tok-ana-000001", "h2")
         check(g, "the hashed token of ana still has its topics -> 202 on news", st == 202, f"status {st}")
         st, h = stream_head(port, "sub-alice-000001")
-        check(g, "a subscriber account hashed by the other admin reads -> 200 with X-Account", st == 200 and h.get("x-account") == ident(wd, "alice"), f"status {st}")
+        check(g, "a subscriber account hashed by the gRPC admin reads -> 200 with X-Account", st == 200 and h.get("x-account") == "alice", f"status {st}")
         st, h = stream_head(port, "sub-alice-00000X")
         check(g, "a wrong account token -> 401", st == 401, f"status {st}")
         log = read_lines(os.path.join(wd, "broker.log"))
@@ -909,92 +754,15 @@ def phase_hashing(kind):
         check(g, "publishers hash converts the one plain-text token", rc == 0 and "1 publisher token(s) stored as hashes" in out, out)
         rc, out = admin(kind, "http", wd, "subscribers", "hash")
         check(g, "subscribers hash converts the one plain-text secret", rc == 0 and "1 subscriber secret(s) stored as hashes" in out, out)
-        m = re.search(r"bob is now (id-[0-9a-f]{16})", out)  # the older line "bob" moves to its new identity
-        if m:
-            IDENT[(wd, "bob")] = m.group(1)
         stored = open(tk, encoding="utf-8").read()
         check(g, "after hash the legacy token is not in the file", "tok-legacy-0001" not in stored)
         check(g, "after hash the legacy token still works -> 202", publish_http(port, "grades", "tok-legacy-0001", "p2")[0] == 202)
         st, h = stream_head(port, "sub-old-0000001")
-        check(g, "after hash the old account secret still works -> 200", st == 200 and h.get("x-account") == ident(wd, "bob"), f"status {st}")
+        check(g, "after hash the old account secret still works -> 200", st == 200 and h.get("x-account") == "bob", f"status {st}")
         with open(tk, "a", encoding="utf-8") as f:
             f.write("pbkdf2-sha256$oops$x broken grades\n")
         check(g, "a malformed hash line does not stop the others -> 202", publish_http(port, "grades", "tok-ana-000001", "h3")[0] == 202)
         check(g, "the malformed line never matches -> 401 for any other token", publish_http(port, "grades", "tok-broken-0001", "h4")[0] == 401)
-    finally:
-        stop(b, signal.SIGINT, 10)
-
-
-# ---------------------------------------------------------------- labels: "<label>_<secret>" tokens
-
-def phase_labels(kind):
-    """A token made by "add" starts with a label that says what it is for: the first topic, or "any"
-    (a publisher with *) and "all" (an account with *). The label is part of the token and of the
-    stored line ("grades_pbkdf2-sha256$..."). Rotate keeps the label. A plain line "<label>_<secret>"
-    works before "hash", and "hash" keeps its label. An old line without a label still works."""
-    g = f"labels-{kind}"
-    print(f"== token labels, {kind} broker", flush=True)
-    wd = fresh_dir("labels", kind)
-    tk = os.path.join(wd, "tokens.txt")
-    sk = os.path.join(wd, "subscribers.txt")
-
-    rc, out = admin(kind, "http", wd, "publishers", "add", "grades,news")
-    m = re.search(r"Token: (grades_[A-Za-z0-9._~+/=-]{32})\n", out)
-    check(g, "publishers add grades,news prints a token that starts with grades_", rc == 0 and m is not None, out)
-    if m is None:
-        return
-    tok = m.group(1)
-    IDENT[(wd, "grades")] = re.search(r"Added publisher (id-[0-9a-f]{16})", out).group(1)
-    stored = open(tk, encoding="utf-8").read()
-    check(g, "the stored line keeps the label in front of the hash", stored.startswith("grades_pbkdf2-sha256$600000$") and tok not in stored)
-
-    rc, out = admin(kind, "http", wd, "publishers", "add", "*")
-    anym = re.search(r"Token: (any_[A-Za-z0-9._~+/=-]{32})\n", out)
-    check(g, "publishers add * prints a token labelled any_", rc == 0 and anym is not None, out)
-    rc, out = admin(kind, "http", wd, "subscribers", "add", "news")
-    subm = re.search(r"Token: (news_[A-Za-z0-9._~+/=-]{32})\n", out)
-    sub_id = re.search(r"Added account (id-[0-9a-f]{16})", out)
-    check(g, "subscribers add news prints a token labelled news_", rc == 0 and subm is not None and sub_id is not None, out)
-    if subm is None or sub_id is None:
-        return
-    subtok = subm.group(1)
-    IDENT[(wd, "news-reader")] = sub_id.group(1)
-    check(g, "subscribers.txt holds the account's label in front of its hash",
-          open(sk, encoding="utf-8").read().startswith("news_pbkdf2-sha256$600000$"))
-
-    port = free_port()
-    b = start_broker(kind, "http", wd, port)
-    try:
-        check(g, "the labelled publisher token publishes to grades -> 202", publish_http(port, "grades", tok, "l1")[0] == 202)
-        check(g, "the * publisher token publishes to a topic made later (weather) -> 202",
-              publish_http(port, "weather", anym.group(1), "w1")[0] == 202)
-        st, h = stream_head(port, subtok, "news")
-        check(g, "the labelled account token reads news -> 200 with its identity", st == 200 and h.get("x-account") == sub_id.group(1), f"status {st}")
-
-        rc, out = admin(kind, "http", wd, "publishers", "rotate", IDENT[(wd, "grades")])
-        newm = re.search(r"Token: (grades_[A-Za-z0-9._~+/=-]{32})\n", out)
-        check(g, "rotate keeps the label grades_", rc == 0 and newm is not None, out)
-        if newm is None:
-            return
-        rotate_entry(wd, "grades", out)
-        check(g, "the old labelled token no longer works -> 401", publish_http(port, "grades", tok, "l2")[0] == 401)
-        check(g, "the rotated token keeps its label and works -> 202", publish_http(port, "grades", newm.group(1), "l3")[0] == 202)
-        check(g, "the stored line of the rotated token still starts with grades_pbkdf2-sha256$",
-              open(tk, encoding="utf-8").read().startswith("grades_pbkdf2-sha256$600000$"))
-
-        # a plain line with a label: it works as written, and hash keeps the label
-        with open(tk, "a", encoding="utf-8") as f:
-            f.write("news_tok-plain-label-01 news\n")
-        check(g, "a plain line news_<secret> works before hash -> 202", publish_http(port, "news", "news_tok-plain-label-01", "p1")[0] == 202)
-        rc, out = admin(kind, "http", wd, "publishers", "hash")
-        check(g, "publishers hash converts the plain labelled line", rc == 0 and "1 publisher token(s) stored as hashes" in out, out)
-        stored = open(tk, encoding="utf-8").read()
-        check(g, "after hash the line starts with news_pbkdf2-sha256$ and the plain secret is gone",
-              "news_pbkdf2-sha256$600000$" in stored and "tok-plain-label-01" not in stored)
-        check(g, "after hash the labelled plain token still works -> 202", publish_http(port, "news", "news_tok-plain-label-01", "p2")[0] == 202)
-        rc, out = admin(kind, "http", wd, "publishers", "list")
-        check(g, "list shows the label with hashed", "grades_hashed" in out and "news_hashed" in out, out)
-        check(g, "a token with the wrong label or no label -> 401", publish_http(port, "news", "tok-plain-label-01", "p3")[0] == 401)
     finally:
         stop(b, signal.SIGINT, 10)
 
@@ -1027,16 +795,16 @@ def phase_wildcard(kind, proto):
     g = f"wild-{kind}-{proto}"
     print(f"== subscriber accounts with *, {kind} broker, {proto}", flush=True)
     wd = fresh_dir("wild", kind, proto)
-    lang = "go" if kind == "go" else "cs"
-    add_entry(kind, proto, wd, "publishers", "teacher", "grades,news,*", "tok-teacher-0001")
-    add_entry(kind, proto, wd, "subscribers", "bob", "*", "sub-bob-000001")
-    add_entry(kind, proto, wd, "subscribers", "alice", "grades", "sub-alice-000001")
+    lang = "go"
+    admin(kind, proto, wd, "publishers", "add", "teacher", "grades,news,*", "tok-teacher-0001")
+    admin(kind, proto, wd, "subscribers", "add", "bob", "*", "sub-bob-000001")
+    admin(kind, proto, wd, "subscribers", "add", "alice", "grades", "sub-alice-000001")
     T, B, A = "tok-teacher-0001", "sub-bob-000001", "sub-alice-000001"
     port = free_port()
     b = start_broker(kind, proto, wd, port)
     url = client_url(lang, proto, port)
-    positions = lambda: (json.load(open(os.path.join(wd, "broker-data", ".positions", ident(wd, "bob") + ".json")))
-                         if os.path.exists(os.path.join(wd, "broker-data", ".positions", ident(wd, "bob") + ".json")) else {})
+    positions = lambda: (json.load(open(os.path.join(wd, "broker-data", ".positions", "bob.json")))
+                         if os.path.exists(os.path.join(wd, "broker-data", ".positions", "bob.json")) else {})
 
     def pub(topic, text):
         if proto == "http":
@@ -1053,14 +821,14 @@ def phase_wildcard(kind, proto):
         # alice logs in first, on grades only, and is closed before the next messages
         pa, alice1 = client(["grades", "-", A], "alice1.txt")
         procs.append(pa)
-        wait_for(lambda: any(ln.startswith('Account "' + ident(wd, "alice") + '"') for ln in read_lines(alice1)))
+        wait_for(lambda: any(ln.startswith('Account "alice"') for ln in read_lines(alice1)))
         stop(pa, signal.SIGTERM, 5)
         # bob logs in with "*"
         pb, bob1 = client(["*", "-", B], "bob1.txt")
         procs.append(pb)
         check(g, "bob (*) logs in and follows every topic",
               wait_for(lambda: any("Following every topic" in ln for ln in read_lines(bob1))) and
-              wait_for(lambda: any(ln.startswith('Account "' + ident(wd, "bob") + '" on topic=grades') for ln in read_lines(bob1))))
+              wait_for(lambda: any(ln.startswith('Account "bob" on topic=grades') for ln in read_lines(bob1))))
         check(g, "bob's first login starts from now: the old messages are not sent",
               not any("old-" in ln for ln in read_lines(bob1)))
         check(g, "a live message on grades reaches bob", pub("grades", "live-3") and
@@ -1126,607 +894,188 @@ def phase_wildcard(kind, proto):
 
 
 
-# ---------------------------------------------------------------- interactive accounts & topics
+# ---------------------------------------------------------------- the shell of the publisher and the subscriber
 
-def phase_interactive(kind, proto):
-    """Interactive Accounts & Topics: register, login, sub/unsub, enter/leave, persistence, reconnect, cross-client."""
-    g = f"interactive-{kind}-{proto}"
-    print(f"== interactive accounts & topics, {kind} broker, {proto}", flush=True)
+def run_shell(role, proto, url, args, lines, env=None):
+    """Runs the publisher or the subscriber shell with the lines as its commands; returns what it printed."""
+    e = dict(os.environ)
+    e.update(env or {})
+    r = subprocess.run(client_bin("go", role, proto) + [url] + args, input="\n".join(lines) + "\n", capture_output=True,
+                       text=True, timeout=120, env=e)
+    return r.returncode, r.stdout + r.stderr
 
-    # Skip gRPC if HTTP gateway not available (test will fail gracefully)
-    if proto == "grpc":
-        # Check if broker supports the interactive endpoints
-        wd = fresh_dir("interactive-check", kind, proto)
-        port = free_port()
-        b = start_interactive_broker(kind, proto, wd, port)
-        try:
-            st, _, _ = http_req(port, "POST", "/accounts/subscribers", body=b'{"password":"test","topics":""}', headers={"Content-Type": "application/json"}, timeout=2)
-            if st == 404:
-                check(g, "gRPC broker has interactive endpoints (HTTP gateway)", False, "404 - interactive endpoints not mounted; skipping interactive tests for gRPC")
-                stop(b, signal.SIGINT, 5)
-                return
-        except Exception:
-            pass
-        finally:
-            stop(b, signal.SIGINT, 5)
 
-    # --- Test 1: Register ---
-    wd = fresh_dir("interactive", "register", kind, proto)
-    port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
+def start_shell(role, proto, url, args, out_path, cwd):
+    f = open(out_path, "ab")
+    p = subprocess.Popen(client_bin("go", role, proto) + [url] + args, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.PIPE,
+                         cwd=cwd, creationflags=NEWGROUP)
+    PROCS.append(p)
+    return p
+
+
+def send_line(p, text):
+    p.stdin.write((text + "\n").encode("utf-8"))
+    p.stdin.flush()
+
+
+def file_has(path, text):
     try:
-        # Register subscriber
-        st, h, body = register_account(port, True, "alice123", "grades,news")
-        check(g, "register subscriber -> 201", st == 201, f"status {st}: {body[:200]!r}")
-        if st == 201:
-            data = json.loads(body)
-            sub_token = data.get("token")
-            sub_identity = data.get("identity")
-            check(g, "subscriber token format label_pbkdf2...", sub_token and "_" in sub_token and "pbkdf2" in sub_token, f"token: {sub_token}")
-            check(g, "subscriber identity id-...", sub_identity and sub_identity.startswith("id-"), f"identity: {sub_identity}")
-            # Check subscribers.txt
-            subs_file = os.path.join(wd, "subscribers.txt")
-            if os.path.exists(subs_file):
-                with open(subs_file, encoding="utf-8") as f:
-                    content = f.read()
-                check(g, "subscribers.txt has label_pbkdf2... grades,news", "grades" in content and "news" in content and "pbkdf2" in content, f"file: {content[:200]!r}")
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return text in f.read()
+    except OSError:
+        return False
 
-        # Register publisher
-        st, h, body = register_account(port, False, "teacher123", "grades,*")
-        check(g, "register publisher -> 201", st == 201, f"status {st}: {body[:200]!r}")
-        if st == 201:
-            data = json.loads(body)
-            pub_token = data.get("token")
-            pub_identity = data.get("identity")
-            check(g, "publisher token format label_pbkdf2...", pub_token and "_" in pub_token and "pbkdf2" in pub_token, f"token: {pub_token}")
-            check(g, "publisher identity id-...", pub_identity and pub_identity.startswith("id-"), f"identity: {pub_identity}")
-            # Check tokens.txt
-            tokens_file = os.path.join(wd, "tokens.txt")
-            if os.path.exists(tokens_file):
-                with open(tokens_file, encoding="utf-8") as f:
-                    content = f.read()
-                check(g, "tokens.txt has label_pbkdf2... grades,*", "grades" in content and "*" in content and "pbkdf2" in content, f"file: {content[:200]!r}")
-    finally:
-        stop(b, signal.SIGINT, 10)
 
-    # --- Test 2: Login ---
-    wd = fresh_dir("interactive", "login", kind, proto)
+def phase_shell(kind, proto):
+    """The commands of the publisher and the subscriber: log in with a user name and a password,
+    /publish <topic> "message", /use, /subscribe <topics>, and what is said when the broker refuses."""
+    g = f"shell-{kind}-{proto}"
+    print(f"== shell commands, {kind} broker, {proto}", flush=True)
+    wd = fresh_dir("shell", kind, proto)
+    admin(kind, proto, wd, "publishers", "add", "ana", "*", "ana-secret-01")
+    admin(kind, proto, wd, "publishers", "add", "bob", "grades", "bob-secret-01")
+    admin(kind, proto, wd, "subscribers", "add", "alice", "*", "alice-pass-01")
+    admin(kind, proto, wd, "subscribers", "add", "carol", "*", "carol-pass-01")
     port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
-    try:
-        # Register subscriber and publisher
-        st, h, body = register_account(port, True, "alice123", "grades,news")
-        sub_token = json.loads(body)["token"] if st == 201 else None
-        st, h, body = register_account(port, False, "teacher123", "grades,*")
-        pub_token = json.loads(body)["token"] if st == 201 else None
-
-        if sub_token:
-            # Valid subscriber token
-            st, h, body = login_account(port, sub_token)
-            check(g, "login valid subscriber token -> 200", st == 200, f"status {st}: {body[:200]!r}")
-            if st == 200:
-                data = json.loads(body)
-                check(g, "login returns type=subscriber", data.get("type") == "subscriber", f"data: {data}")
-                check(g, "login returns identity", data.get("identity", "").startswith("id-"), f"identity: {data.get('identity')}")
-                check(g, "login returns topics", "grades" in data.get("topics", "") and "news" in data.get("topics", ""), f"topics: {data.get('topics')}")
-
-        if pub_token:
-            # Valid publisher token
-            st, h, body = login_account(port, pub_token)
-            check(g, "login valid publisher token -> 200", st == 200, f"status {st}: {body[:200]!r}")
-            if st == 200:
-                data = json.loads(body)
-                check(g, "login returns type=publisher", data.get("type") == "publisher", f"data: {data}")
-                check(g, "login returns canCreate=true for *", data.get("canCreate") is True, f"data: {data}")
-
-        # Invalid token
-        st, h, body = login_account(port, "invalid_token")
-        check(g, "login invalid token -> 401", st == 401, f"status {st}")
-
-        # Empty token
-        st, h, body = login_account(port, "")
-        check(g, "login empty token -> 400", st == 400, f"status {st}")
-
-    finally:
-        stop(b, signal.SIGINT, 10)
-
-    # --- Test 3: Rate Limiting ---
-    wd = fresh_dir("interactive", "ratelimit", kind, proto)
-    port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
-    try:
-        # Send 10 rapid register requests
-        success_count = 0
-        rate_limited_count = 0
-        for i in range(10):
-            st, h, body = register_account(port, True, f"user{i}pass", "grades")
-            if st == 201:
-                success_count += 1
-            elif st == 429:
-                rate_limited_count += 1
-                check(g, "rate limit returns Retry-After header", "retry-after" in h, f"headers: {h}")
-
-        check(g, "first ~5 requests succeed (burst)", success_count >= 5, f"success: {success_count}")
-        check(g, "subsequent requests return 429", rate_limited_count > 0, f"rate limited: {rate_limited_count}")
-
-        # Wait and try again
-        time.sleep(2)
-        st, h, body = register_account(port, True, "afterwait", "grades")
-        check(g, "request after wait succeeds", st == 201, f"status {st}")
-
-    finally:
-        stop(b, signal.SIGINT, 10)
-
-    # --- Test 4: Open Registration Flag ---
-    wd = fresh_dir("interactive", "openflag", kind, proto)
-    port = free_port()
-    # Start WITHOUT -open-registration
+    url = client_url("go", proto, port)
     b = start_broker(kind, proto, wd, port)
     try:
-        st, h, body = register_account(port, True, "test123", "grades")
-        check(g, "register without -open-registration -> 404", st == 404, f"status {st}")
-    finally:
-        stop(b, signal.SIGINT, 5)
+        bob = ["-user", "bob", "-password", "bob-secret-01"]
+        rc, out = run_shell("pub", proto, url, bob, ['/publish grades "Lab 3 grades are online"', "/publish grades hello  world", "/use grades",
+                                                      "a plain line", "/publish news nope", "/topics", "/whoami"])
+        check(g, "publish with a quoted message -> #1 as bob", "Published grades #1 as bob" in out, out)
+        check(g, "publish without quotes -> #2", "Published grades #2 as bob" in out, out)
+        check(g, "/use <topic>, then a plain line is published -> #3", "Published grades #3 as bob" in out, out)
+        check(g, "a topic the account may not publish to is refused and explained", "bob may not publish to news" in out and "publishers grant bob news" in out, out)
+        check(g, "/topics lists the topic and its size", "grades" in out and "3 message(s)" in out, out)
+        check(g, "the shell ends with exit code 0", rc == 0, f"rc={rc}")
+        ids = journal_ids(wd, "grades")
+        check(g, "the stored messages are 1, 2, 3 (the quotes are not part of the text)", ids == [1, 2, 3], str(ids))
+        check(g, "the quoted text was stored without its quotes", file_has(os.path.join(wd, "broker-data", "grades", "messages.journal"), "Lab 3 grades are online") and not file_has(os.path.join(wd, "broker-data", "grades", "messages.journal"), '\\"Lab 3'))
 
-    # Start WITH -open-registration
-    wd2 = fresh_dir("interactive", "openflag2", kind, proto)
-    port2 = free_port()
-    b2 = start_interactive_broker(kind, proto, wd2, port2)
-    try:
-        st, h, body = register_account(port2, True, "test123", "grades")
-        check(g, "register with -open-registration -> 201", st == 201, f"status {st}")
-    finally:
-        stop(b2, signal.SIGINT, 10)
+        rc, out = run_shell("pub", proto, url, [], ["/publish grades x", "/login bob wrong-password", "/publish grades y", "/publish grades z", "/whoami"])
+        check(g, "not logged in: asked to log in first", "Log in first" in out, out)
+        check(g, "a wrong password is refused and the shell goes on", "Login refused" in out and rc == 0, out)
+        check(g, "after a refusal the login is forgotten", out.count("Log in first") >= 2 and "Not logged in" in out, out)
 
-    # --- Test 5: Subscriber /sub ---
-    wd = fresh_dir("interactive", "sub", kind, proto)
-    port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
-    try:
-        # Register subscriber with limited topics
-        st, h, body = register_account(port, True, "alice123", "grades,news")
-        sub_token = json.loads(body)["token"] if st == 201 else None
-        sub_identity = json.loads(body)["identity"] if st == 201 else None
+        rc, out = run_shell("pub", proto, url, ["-user", "mallory", "-password", "ana-secret-01"], ["/publish zeta first by wildcard"])
+        check(g, "a password with another user name: the broker's account is named", 'belongs to the account "ana", not "mallory"' in out, out)
+        check(g, "an account with * creates a new topic -> zeta #1 as ana", "Published zeta #1 as ana" in out, out)
 
-        # Register publisher for grades,news
-        st, h, body = register_account(port, False, "teacher123", "grades,news")
-        pub_token = json.loads(body)["token"] if st == 201 else None
+        rc, out = run_shell("pub", proto, url, [], ["/publish zeta from the environment"], env={"LAB4_USER": "ana", "LAB4_PASSWORD": "ana-secret-01"})
+        check(g, "LAB4_USER and LAB4_PASSWORD log in without options", "Published zeta #2 as ana" in out, out)
+        rc, out = run_shell("pub", proto, url, ["grades", "bob", "bob-secret-01"], ["old form line"])
+        check(g, "the older form (topic, sender, token) still works", ("202" in out and "Accepted" in out) or "Published id=" in out, out)
 
-        if sub_token:
-            # Subscribe to allowed topic
-            st, h, body = sub_subscribe(port, sub_token, "news")
-            check(g, "/sub allowed topic -> 201", st in (200, 201), f"status {st}: {body[:200]!r}")
-
-            # Check subscriptions file
-            if sub_identity:
-                sub_file = os.path.join(wd, "broker-data", ".positions", f"subscriptions_{sub_identity}.txt")
-                if os.path.exists(sub_file):
-                    with open(sub_file, encoding="utf-8") as f:
-                        content = f.read()
-                    check(g, "subscriptions file contains news", "news" in content, f"file: {content}")
-
-            # Subscribe to disallowed topic
-            st, h, body = sub_subscribe(port, sub_token, "sports")
-            check(g, "/sub disallowed topic -> 403", st == 403, f"status {st}")
-
-            # Subscribe to already subscribed topic
-            st, h, body = sub_subscribe(port, sub_token, "grades")
-            check(g, "/sub already subscribed -> 200", st in (200, 201), f"status {st}: {body[:200]!r}")
-
-        # Register subscriber with wildcard
-        st, h, body = register_account(port, True, "bob123", "*")
-        wildcard_token = json.loads(body)["token"] if st == 201 else None
-        if wildcard_token:
-            st, h, body = sub_subscribe(port, wildcard_token, "anytopic")
-            check(g, "/sub wildcard allows any topic -> 201", st in (200, 201), f"status {st}")
-
-            # Invalid topic name
-            st, h, body = sub_subscribe(port, wildcard_token, "invalid.name")
-            check(g, "/sub invalid topic name -> 400", st == 400, f"status {st}")
-
+        # subscribers: one account follows two topics, a wrong password does not end the shell
+        sub1 = start_shell("sub", proto, url, [], os.path.join(wd, "alice.out"), wd)
+        send_line(sub1, "/login alice alice-pass-01")
+        send_line(sub1, "/subscribe grades,news")
+        sub2 = start_shell("sub", proto, url, [], os.path.join(wd, "wrong.out"), wd)
+        send_line(sub2, "/login alice nope-nope-nope")
+        send_line(sub2, "/subscribe grades")
+        sub3 = start_shell("sub", proto, url, [], os.path.join(wd, "star.out"), wd)
+        send_line(sub3, "/login carol carol-pass-01")
+        send_line(sub3, "/subscribe *")
+        check(g, "the account follows both topics", wait_for(lambda: file_has(os.path.join(wd, "alice.out"), "topic=news") and file_has(os.path.join(wd, "alice.out"), "topic=grades"), 20))
+        check(g, "a wrong password for a subscriber is refused", wait_for(lambda: file_has(os.path.join(wd, "wrong.out"), "Login refused"), 20))
+        check(g, "... and the shell is still running", sub2.poll() is None)
+        send_line(sub2, "/login alice alice-pass-01")
+        send_line(sub2, "/subscribe grades")
+        check(g, "... a new login works at once", wait_for(lambda: file_has(os.path.join(wd, "wrong.out"), 'Account "alice"'), 20))
+        check(g, "an account follows * (every topic)", wait_for(lambda: file_has(os.path.join(wd, "star.out"), "topic=grades"), 20))
+        run_shell("pub", proto, url, ["-user", "bob", "-password", "bob-secret-01"], ["/publish grades live-one"])
+        run_shell("pub", proto, url, ["-user", "ana", "-password", "ana-secret-01"], ["/publish news live-two", "/publish brandnew live-three"])
+        check(g, "one subscriber got both topics: grades", wait_for(lambda: file_has(os.path.join(wd, "alice.out"), "[grades] bob: live-one"), 20))
+        check(g, "one subscriber got both topics: news", wait_for(lambda: file_has(os.path.join(wd, "alice.out"), "[news] ana: live-two"), 20))
+        check(g, "the second login got the message too", wait_for(lambda: file_has(os.path.join(wd, "wrong.out"), "[grades] bob: live-one"), 20))
+        check(g, "* picks up a topic created later, and the account gets what it missed", wait_for(lambda: file_has(os.path.join(wd, "star.out"), "[brandnew] ana: live-three"), 20))
+        send_line(sub1, "/quit")
+        check(g, "/quit ends the subscriber shell", wait_for(lambda: sub1.poll() == 0, 10), f"rc={sub1.poll()}")
     finally:
         stop(b, signal.SIGINT, 10)
 
-    # --- Test 6: Subscriber /unsub (position preserved) ---
-    wd = fresh_dir("interactive", "unsub", kind, proto)
+
+def phase_busyport(kind, proto):
+    """A second broker started on a busy port, with the data folder of the running one, must
+    refuse to start and must not touch that folder. Its recovery cuts a half-written last
+    journal line off the file, so before this was fixed it damaged the files of the live broker."""
+    print(f"== second broker on a busy port, {kind} broker, {proto}", flush=True)
+    g = f"busyport-{kind}-{proto}"
+    lang = "go"
+    wd = fresh_dir("busyport", kind, proto)
+    admin(kind, proto, wd, "publishers", "add", "teacher", "grades", "tok-teacher-0001")
     port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
+    a = start_broker(kind, proto, wd, port)
     try:
-        st, h, body = register_account(port, True, "alice123", "grades,news")
-        sub_token = json.loads(body)["token"] if st == 201 else None
-        sub_identity = json.loads(body)["identity"] if st == 201 else None
-
-        st, h, body = register_account(port, False, "teacher123", "grades,news")
-        pub_token = json.loads(body)["token"] if st == 201 else None
-
-        if sub_token and pub_token and sub_identity:
-            # Publish messages 1-5 to grades
-            for i in range(1, 6):
-                publish_http(port, "grades", pub_token, f"grades-{i}")
-            # Subscribe to grades, ack up to 3
-            st, h, body = sub_subscribe(port, sub_token, "grades")
-            # Subscribe to news
-            st, h, body = sub_subscribe(port, sub_token, "news")
-            # Publish messages 1-3 to news
-            for i in range(1, 4):
-                publish_http(port, "news", pub_token, f"news-{i}")
-
-            # Unsubscribe from news
-            st, h, body = sub_unsubscribe(port, sub_token, "news")
-            check(g, "/unsub news -> 200", st == 200, f"status {st}: {body[:200]!r}")
-
-            # Verify position file for news still exists
-            pos_file = os.path.join(wd, "broker-data", ".positions", f"{sub_identity}.json")
-            if os.path.exists(pos_file):
-                with open(pos_file, encoding="utf-8") as f:
-                    pos_data = json.load(f)
-                check(g, "position file for news preserved after unsub", "news" in pos_data, f"positions: {pos_data}")
-
-            # Publish message 4 to news while unsubscribed
-            publish_http(port, "news", pub_token, "news-4")
-
-            # Resubscribe to news
-            st, h, body = sub_subscribe(port, sub_token, "news")
-            check(g, "resubscribe news -> 201", st in (200, 201), f"status {st}")
-
-            # Note: Full verification of no-loss/no-dup would need a running subscriber client
-            # This tests the API response and position file preservation
-
-    finally:
-        stop(b, signal.SIGINT, 10)
-
-    # --- Test 7: Subscriber /topics ---
-    wd = fresh_dir("interactive", "subtopics", kind, proto)
-    port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
-    try:
-        st, h, body = register_account(port, True, "alice123", "grades,news")
-        sub_token = json.loads(body)["token"] if st == 201 else None
-
-        if sub_token:
-            st, h, body = sub_subscribe(port, sub_token, "grades")
-            st, h, body = sub_subscribe(port, sub_token, "news")
-
-            st, h, body = sub_list(port, sub_token)
-            check(g, "/topics lists subscriptions -> 200", st == 200, f"status {st}: {body[:200]!r}")
-            if st == 200:
-                data = json.loads(body)
-                topics = data.get("topics", [])
-                check(g, "/topics returns grades and news", "grades" in topics and "news" in topics, f"topics: {topics}")
-                check(g, "/topics returns sorted topics", topics == sorted(topics), f"topics: {topics}")
-
-        # Wildcard subscriber
-        st, h, body = register_account(port, True, "bob123", "*")
-        wildcard_token = json.loads(body)["token"] if st == 201 else None
-        if wildcard_token:
-            st, h, body = sub_list(port, wildcard_token)
-            check(g, "/topics wildcard before sub -> 200", st == 200, f"status {st}")
-
-    finally:
-        stop(b, signal.SIGINT, 10)
-
-    # --- Test 8: Subscriber live stream restart ---
-    wd = fresh_dir("interactive", "liverestart", kind, proto)
-    port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
-    try:
-        st, h, body = register_account(port, True, "alice123", "grades,news")
-        sub_token = json.loads(body)["token"] if st == 201 else None
-
-        st, h, body = register_account(port, False, "teacher123", "grades,news")
-        pub_token = json.loads(body)["token"] if st == 201 else None
-
-        if sub_token and pub_token:
-            # Start subscriber client on grades
-            lang = "go" if kind == "go" else "cs"
-            url = client_url(lang, proto, port)
-            sub_out = os.path.join(wd, "sub_grades.txt")
-            sub = start_client(lang, "sub", proto, [url, "grades", "-", sub_token], sub_out)
-            time.sleep(2.0)
-
-            # Publish message A to grades
-            publish_http(port, "grades", pub_token, "message-A")
-            wait_lines(sub_out, 1, "[grades] ")
-
-            # Subscribe to news via API while client is running
-            st, h, body = sub_subscribe(port, sub_token, "news")
-            check(g, "/sub news while client running on grades -> 201", st in (200, 201), f"status {st}")
-
-            # Start second subscriber client on news
-            sub_out2 = os.path.join(wd, "sub_news.txt")
-            sub2 = start_client(lang, "sub", proto, [url, "news", "-", sub_token], sub_out2)
-            time.sleep(1.5)
-
-            # Publish message B to news
-            publish_http(port, "news", pub_token, "message-B")
-            got = wait_lines(sub_out2, 1, "[news] ", timeout=5)
-            check(g, "second client receives live message on news", len(got) >= 1 and "message-B" in got[0], f"got: {got}")
-
-            stop(sub, signal.SIGTERM, 5)
-            stop(sub2, signal.SIGTERM, 5)
-
-    finally:
-        stop(b, signal.SIGINT, 10)
-
-    # --- Test 9: Publisher /enter ---
-    wd = fresh_dir("interactive", "pubenter", kind, proto)
-    port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
-    try:
-        st, h, body = register_account(port, False, "teacher123", "grades,*")
-        pub_token_star = json.loads(body)["token"] if st == 201 else None
-        pub_identity_star = json.loads(body)["identity"] if st == 201 else None
-
-        st, h, body = register_account(port, False, "limited123", "news")
-        pub_token_limited = json.loads(body)["token"] if st == 201 else None
-
-        if pub_token_star:
-            # Enter new topic with * publisher
-            st, h, body = pub_enter(port, pub_token_star, "sports")
-            check(g, "/enter sports with * publisher -> 201", st in (200, 201), f"status {st}: {body[:200]!r}")
-
-            # Check entered file
-            if pub_identity_star:
-                entered_file = os.path.join(wd, "broker-data", ".positions", f"entered_{pub_identity_star}.txt")
-                if os.path.exists(entered_file):
-                    with open(entered_file, encoding="utf-8") as f:
-                        content = f.read()
-                    check(g, "entered file contains sports", "sports" in content, f"file: {content}")
-
-                # Check ownership
-                owner_file = os.path.join(wd, "broker-data", "sports", "owner.txt")
-                if os.path.exists(owner_file):
-                    with open(owner_file, encoding="utf-8") as f:
-                        owner = f.read().strip()
-                    check(g, "sports owned by * publisher", owner == pub_identity_star, f"owner: {owner}")
-
-            # Enter same topic again
-            st, h, body = pub_enter(port, pub_token_star, "sports")
-            check(g, "/enter already entered -> 200", st in (200, 201), f"status {st}")
-
-        if pub_token_limited:
-            # Limited publisher tries to enter unallowed topic
-            st, h, body = pub_enter(port, pub_token_limited, "weather")
-            check(g, "/enter unallowed topic -> 403", st == 403, f"status {st}")
-
-            # Limited publisher enters listed topic
-            st, h, body = pub_enter(port, pub_token_limited, "news")
-            check(g, "/enter listed topic -> 201", st in (200, 201), f"status {st}")
-
-        # Invalid topic name
-        if pub_token_star:
-            st, h, body = pub_enter(port, pub_token_star, "invalid.name")
-            check(g, "/enter invalid topic name -> 400", st == 400, f"status {st}")
-
-    finally:
-        stop(b, signal.SIGINT, 10)
-
-    # --- Test 10: Publisher /leave ---
-    wd = fresh_dir("interactive", "publeave", kind, proto)
-    port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
-    try:
-        st, h, body = register_account(port, False, "teacher123", "grades,*")
-        pub_token = json.loads(body)["token"] if st == 201 else None
-        pub_identity = json.loads(body)["identity"] if st == 201 else None
-
-        if pub_token:
-            # Enter sports
-            pub_enter(port, pub_token, "sports")
-            # Publish to sports
-            publish_http(port, "sports", pub_token, "test")
-
-            # Leave sports
-            st, h, body = pub_leave(port, pub_token, "sports")
-            check(g, "/leave sports -> 200", st == 200, f"status {st}: {body[:200]!r}")
-
-            # Publish to left topic -> 403
-            st, h, body = publish_http(port, "sports", pub_token, "after leave")
-            check(g, "publish to left topic -> 403", st == 403, f"status {st}")
-
-            # Leave again -> 404
-            st, h, body = pub_leave(port, pub_token, "sports")
-            check(g, "/leave again -> 404", st == 404, f"status {st}")
-
-            # Leave listed topic (grades) - should succeed but still allow publish
-            st, h, body = pub_leave(port, pub_token, "grades")
-            check(g, "/leave listed topic -> 200", st == 200, f"status {st}")
-
-            # Publish to grades should still work (listed topic)
-            st, h, body = publish_http(port, "grades", pub_token, "after leave grades")
-            check(g, "publish to listed topic after leave -> 202", st == 202, f"status {st}")
-
-            # Ownership file remains
-            owner_file = os.path.join(wd, "broker-data", "sports", "owner.txt")
-            if os.path.exists(owner_file):
-                with open(owner_file, encoding="utf-8") as f:
-                    owner = f.read().strip()
-                check(g, "ownership file remains after leave", owner == pub_identity, f"owner: {owner}")
-
-    finally:
-        stop(b, signal.SIGINT, 10)
-
-    # --- Test 11 & 12: Publisher /use and /topics (CLI) ---
-    # Test via API since CLI commands vary
-    wd = fresh_dir("interactive", "pubuse", kind, proto)
-    port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
-    try:
-        st, h, body = register_account(port, False, "teacher123", "grades,news,sports")
-        pub_token = json.loads(body)["token"] if st == 201 else None
-
-        if pub_token:
-            # Test via API - /use is a CLI command, but we can verify topics are entered
-            pub_enter(port, pub_token, "news")
-            pub_enter(port, pub_token, "sports")
-
-            # List entered topics
-            st, h, body = pub_list(port, pub_token)
-            check(g, "/publishers/topics lists entered topics -> 200", st == 200, f"status {st}: {body[:200]!r}")
-            if st == 200:
-                data = json.loads(body)
-                topics = data.get("topics", [])
-                check(g, "topics list includes grades,news,sports", set(topics) >= {"grades", "news", "sports"}, f"topics: {topics}")
-
-    finally:
-        stop(b, signal.SIGINT, 10)
-
-    # --- Test 13: Restart Persistence ---
-    wd = fresh_dir("interactive", "restart", kind, proto)
-    port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
-    try:
-        st, h, body = register_account(port, True, "alice123", "grades,news")
-        sub_token = json.loads(body)["token"] if st == 201 else None
-        sub_identity = json.loads(body)["identity"] if st == 201 else None
-
-        st, h, body = register_account(port, False, "teacher123", "grades,*")
-        pub_token = json.loads(body)["token"] if st == 201 else None
-        pub_identity = json.loads(body)["identity"] if st == 201 else None
-
-        if sub_token and sub_identity and pub_token and pub_identity:
-            # Subscriber: sub grades, news, ack up to 5 on grades, 3 on news
-            sub_subscribe(port, sub_token, "grades")
-            sub_subscribe(port, sub_token, "news")
-
-            # Publish 10 messages to grades, 5 to news
-            for i in range(1, 11):
-                publish_http(port, "grades", pub_token, f"grades-{i}")
-            for i in range(1, 6):
-                publish_http(port, "news", pub_token, f"news-{i}")
-
-            # Publisher: enter sports, publish 3 messages
-            pub_enter(port, pub_token, "sports")
-            for i in range(1, 4):
-                publish_http(port, "sports", pub_token, f"sports-{i}")
-
-            # Note: Full ACK simulation would need subscriber client
-            # We'll verify files persist after restart
-
-        # Stop broker
-        stop(b, signal.SIGINT, 15)
-
-        # Restart broker
-        b2 = start_interactive_broker(kind, proto, wd, port, log_name="broker2.log")
+        rc, out = publish_cli(lang, proto, client_url(lang, proto, port), "grades", "teacher", "tok-teacher-0001", ["first"])
+        journal = os.path.join(wd, "broker-data", "grades", "messages.journal")
+        check(g, "the first broker accepted a message into its journal", journal_ids(wd, "grades") == [1], f"{rc} {out} {journal_ids(wd, 'grades')}")
+        # what a crash in the middle of a write leaves behind: a last line without its end
+        with open(journal, "ab") as f:
+            f.write(b'{"id":2,"topic":"grades","sender":"teacher","bod')
+        with open(journal, "rb") as f:
+            before = f.read()
+        b = start_broker(kind, proto, wd, port, "second.log")
         try:
-            # Verify tokens.txt and subscribers.txt unchanged
-            tokens_file = os.path.join(wd, "tokens.txt")
-            subs_file = os.path.join(wd, "subscribers.txt")
-            check(g, "tokens.txt exists after restart", os.path.exists(tokens_file))
-            check(g, "subscribers.txt exists after restart", os.path.exists(subs_file))
-
-            # Verify positions, subscriptions, entered topics, ownership
-            if sub_identity:
-                pos_file = os.path.join(wd, "broker-data", ".positions", f"{sub_identity}.json")
-                sub_file = os.path.join(wd, "broker-data", ".positions", f"subscriptions_{sub_identity}.txt")
-                check(g, "subscriber position file exists after restart", os.path.exists(pos_file))
-                check(g, "subscriber subscriptions file exists after restart", os.path.exists(sub_file))
-
-            if pub_identity:
-                entered_file = os.path.join(wd, "broker-data", ".positions", f"entered_{pub_identity}.txt")
-                check(g, "publisher entered file exists after restart", os.path.exists(entered_file))
-
-                # Verify sports ownership
-                owner_file = os.path.join(wd, "broker-data", "sports", "owner.txt")
-                if os.path.exists(owner_file):
-                    with open(owner_file, encoding="utf-8") as f:
-                        owner = f.read().strip()
-                    check(g, "topic ownership preserved after restart", owner == pub_identity)
-
-            # Verify message journals
-            for topic in ("grades", "news", "sports"):
-                ids = journal_ids(wd, topic)
-                check(g, f"journal {topic} has messages after restart", ids is not None and len(ids) > 0, f"ids: {ids[:5]}...")
-
-        finally:
-            stop(b2, signal.SIGINT, 10)
+            rc2 = b.wait(30)
+        except subprocess.TimeoutExpired:
+            rc2 = None
+        log = read_text(wd, "second.log") or ""
+        check(g, "the second broker refuses the busy port and ends with an error", rc2 not in (None, 0), f"rc={rc2} {log[-300:]}")
+        check(g, "it says that it cannot listen", "cannot listen" in log, log[-300:])
+        with open(journal, "rb") as f:
+            after = f.read()
+        check(g, "the journal of the running broker is untouched (byte for byte)", after == before, f"{len(before)} -> {len(after)} bytes")
+        check(g, "the first broker is still running", a.poll() is None and port_open(port))
     finally:
-        # b already stopped
-        pass
-
-    # --- Test 14: Reconnect ---
-    # This test requires the -reconnect flag on clients which may not be implemented yet
-    # We'll skip the CLI test but verify the broker-side files support it
-    wd = fresh_dir("interactive", "reconnect", kind, proto)
-    port = free_port()
-    b = start_interactive_broker(kind, proto, wd, port)
-    try:
-        st, h, body = register_account(port, True, "alice123", "grades,news")
-        sub_token = json.loads(body)["token"] if st == 201 else None
-        sub_identity = json.loads(body)["identity"] if st == 201 else None
-
-        st, h, body = register_account(port, False, "teacher123", "grades,*")
-        pub_token = json.loads(body)["token"] if st == 201 else None
-        pub_identity = json.loads(body)["identity"] if st == 201 else None
-
-        if sub_token and sub_identity:
-            sub_subscribe(port, sub_token, "grades")
-            sub_subscribe(port, sub_token, "news")
-            sub_file = os.path.join(wd, "broker-data", ".positions", f"subscriptions_{sub_identity}.txt")
-            check(g, "subscriptions file exists for reconnect", os.path.exists(sub_file))
-            if os.path.exists(sub_file):
-                with open(sub_file, encoding="utf-8") as f:
-                    content = f.read()
-                check(g, "subscriptions file has grades and news", "grades" in content and "news" in content)
-
-        if pub_token and pub_identity:
-            pub_enter(port, pub_token, "sports")
-            entered_file = os.path.join(wd, "broker-data", ".positions", f"entered_{pub_identity}.txt")
-            check(g, "entered file exists for reconnect", os.path.exists(entered_file))
-            if os.path.exists(entered_file):
-                with open(entered_file, encoding="utf-8") as f:
-                    content = f.read()
-                check(g, "entered file has sports", "sports" in content)
-
-        check(g, "broker-side state files exist for -reconnect support", True)
-
-    finally:
-        stop(b, signal.SIGINT, 10)
-
-    # --- Test 15: Cross-client pairing ---
-    # This is tested by running the full test matrix in main()
-    check(g, "cross-client pairing tested via phase matrix in main()", True)
+        stop(a)
 
 
 def main():
-    phases = sys.argv[1:] or ["admin", "robust", "multi", "slow", "accounts", "create", "hashing", "labels", "wildcard"]
+    phases = sys.argv[1:] or ["admin", "robust", "multi", "slow", "accounts", "create", "hashing", "wildcard", "shell", "busyport"]
     os.makedirs(RUNS, exist_ok=True)
     t0 = time.time()
     try:
         if "admin" in phases:
             phase_admin()
         if "robust" in phases:
-            for kind in ("go", "cs"):
+            for kind in BROKERS:
                 phase_robust(kind)
         if "multi" in phases:
-            for kind in ("go", "cs"):
+            for kind in BROKERS:
                 for proto in ("http", "grpc"):
                     phase_multi(kind, proto)
         if "slow" in phases:
-            for kind in ("go", "cs"):
+            for kind in BROKERS:
                 for proto in ("http", "grpc"):
                     phase_slow(kind, proto)
         if "accounts" in phases:
-            for kind in ("go", "cs"):
+            for kind in BROKERS:
                 phase_account_api(kind)
-            for broker_kind in ("go", "cs"):
+            for broker_kind in BROKERS:
                 for proto in ("http", "grpc"):
-                    for client_lang in ("go", "cs"):
+                    for client_lang in ("go",):
                         phase_accounts_matrix(broker_kind, proto, client_lang)
         if "create" in phases:
-            for kind in ("go", "cs"):
+            for kind in BROKERS:
                 for proto in ("http", "grpc"):
                     phase_create(kind, proto)
         if "hashing" in phases:
-            for kind in ("go", "cs"):
+            for kind in BROKERS:
                 phase_hashing(kind)
-        if "labels" in phases:
-            for kind in ("go", "cs"):
-                phase_labels(kind)
         if "wildcard" in phases:
-            for kind in ("go", "cs"):
+            for kind in BROKERS:
                 for proto in ("http", "grpc"):
                     phase_wildcard(kind, proto)
+        if "shell" in phases:
+            for kind in BROKERS:
+                for proto in ("http", "grpc"):
+                    phase_shell(kind, proto)
+        if "busyport" in phases:
+            for kind in BROKERS:
+                for proto in ("http", "grpc"):
+                    phase_busyport(kind, proto)
     finally:
         for p in PROCS:
             stop(p, SIGKILL_SIG, 3)

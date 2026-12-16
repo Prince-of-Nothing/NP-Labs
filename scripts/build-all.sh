@@ -74,23 +74,17 @@ publish_dotnet lab1 "Lab1/Lab1.csproj"
 publish_dotnet lab2-server-cs "Lab2/csharp/Server/Server.csproj"
 publish_dotnet lab2-client-cs "Lab2/csharp/Client/Client.csproj"
 publish_dotnet lab3-chat-cs "Lab3/csharp/Chat.csproj"
-publish_dotnet lab4-http-broker-cs "Lab4/part1-http/broker/Broker.csproj"
-publish_dotnet lab4-http-publisher-cs "Lab4/part1-http/publisher/Publisher.csproj"
-publish_dotnet lab4-http-subscriber-cs "Lab4/part1-http/subscriber/Subscriber.csproj"
-publish_dotnet lab4-grpc-broker-cs "Lab4/part2-grpc/broker/Broker.csproj"
-publish_dotnet lab4-grpc-publisher-cs "Lab4/part2-grpc/publisher/Publisher.csproj"
-publish_dotnet lab4-grpc-subscriber-cs "Lab4/part2-grpc/subscriber/Subscriber.csproj"
+publish_dotnet lab4-http-broker "Lab4/part1-http/broker/Broker.csproj"
+publish_dotnet lab4-grpc-broker "Lab4/part2-grpc/broker/Broker.csproj"
 
 GO_TARGETS=(
   "lab2-server-go|Lab2/go/server|."
   "lab2-client-go|Lab2/go/client|."
   "lab3-chat-go|Lab3/go|."
-  "lab4-http-broker-go|Lab4/part1-http/go|./broker"
-  "lab4-http-publisher-go|Lab4/part1-http/go|./publisher"
-  "lab4-http-subscriber-go|Lab4/part1-http/go|./subscriber"
-  "lab4-grpc-broker-go|Lab4/part2-grpc/go|./broker"
-  "lab4-grpc-publisher-go|Lab4/part2-grpc/go|./publisher"
-  "lab4-grpc-subscriber-go|Lab4/part2-grpc/go|./subscriber"
+  "lab4-http-publisher|Lab4/part1-http/go|./publisher"
+  "lab4-http-subscriber|Lab4/part1-http/go|./subscriber"
+  "lab4-grpc-publisher|Lab4/part2-grpc/go|./publisher"
+  "lab4-grpc-subscriber|Lab4/part2-grpc/go|./subscriber"
 )
 
 for entry in "${GO_TARGETS[@]}"; do
@@ -134,15 +128,14 @@ Lab 3:
   lab3-chat-go Alice 9000 secret
   linux-arm64/lab3-chat-go Phone 9000 secret
 
-Lab 4 HTTP:
-  lab4-http-broker-cs/<Broker> http://localhost:8080/
-  lab4-http-subscriber-cs/<Subscriber> http://localhost:8080 grades
-  lab4-http-publisher-cs/<Publisher> http://localhost:8080 grades teacher tok-teacher
-
-Lab 4 gRPC:
-  lab4-grpc-broker-cs/<Broker>
-  lab4-grpc-subscriber-cs/<Subscriber> http://localhost:5000 grades
-  lab4-grpc-publisher-cs/<Publisher> http://localhost:5000 grades teacher tok-teacher
+Lab 4 (the brokers are C#, the publishers and subscribers are Go):
+  lab4-http-broker/lab4-http-broker -addr 0.0.0.0:8080
+  lab4-grpc-broker/lab4-grpc-broker -addr 0.0.0.0:5000
+  lab4-http-subscriber http://localhost:8080 grades
+  lab4-http-publisher http://localhost:8080 grades teacher tok-teacher
+  lab4-grpc-subscriber localhost:5000 grades
+  lab4-grpc-publisher localhost:5000 grades teacher tok-teacher
+  (run-lab4.sh builds the same programs into dist/<system>-<processor> the first time a command needs them.)
 
 tokens.txt (ASCII, broker working directory):
   tok-teacher teacher grades,news

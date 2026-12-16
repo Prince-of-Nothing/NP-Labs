@@ -9,7 +9,7 @@ using System.Text.Json;
 using System.Linq;
 using System.Threading;
 
-class Program
+partial class Program
 {
     static string dataDir = "broker-data";
     static readonly JsonSerializerOptions FileJson = new() { IncludeFields = true };
@@ -23,10 +23,13 @@ class Program
     static readonly byte[] Newline = Encoding.UTF8.GetBytes("\n");
     static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(5);
     const int MaxBody = 1024 * 1024;
-    // messages.journal: append-only, one JSON line per accepted message, flushed per publish
+    // The files that earlier versions kept per topic. They are read once, to import their messages into lab4.db (Db.cs).
     const string JournalName = "messages.journal";
-    // how many journal lines build up before messages.json is rewritten and the journal emptied
-    const int CompactEvery = 100;
+    // How often the messages that the other broker wrote to lab4.db are looked for (SyncLoop).
+    static readonly TimeSpan SyncInterval = TimeSpan.FromMilliseconds(200);
+    // Held while messages are read from lab4.db into memory: each message is queued once, in order.
+    static readonly object SyncGate = new();
+    static long syncedSeq; // guarded by SyncGate: the newest message seq that is in memory
 
     class Message
     {
@@ -43,8 +46,7 @@ class Program
         public List<Message> Messages = new();
         public List<Subscriber> Subscribers = new();
         public string LoadError; // set when messages.json could not be read; publishes are refused
-        public string Owner = ""; // the publisher that created the topic with "*", or "" (Accounts.cs)
-        public int Journaled; // lines in the journal not yet folded into messages.json
+        public int Journaled; // lines of the old journal read at start (ReplayJournal)
         public object Lock = new();
     }
     // One open answer of GET /topics/{topic}/stream. Deliveries are queued without
@@ -65,28 +67,53 @@ class Program
 
     static void Log(string msg) { Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] {msg}"); }
 
+    // -addr host:port as an HttpListener prefix: no host, 0.0.0.0 and :: mean every address (http://+:port/).
+    static string PrefixOf(string addr)
+    {
+        int i = addr.LastIndexOf(':');
+        if (i < 0) return "http://" + addr + "/";
+        string host = addr.Substring(0, i), port = addr.Substring(i + 1);
+        if (host == "" || host == "0.0.0.0" || host == "::" || host == "[::]" || host == "*") host = "+";
+        return $"http://{host}:{port}/";
+    }
+
     static int Main(string[] args)
     {
         // "Broker admin ..." edits the tokens and accounts files and ends (see Accounts.cs)
         if (args.Length >= 1 && args[0] == "admin") return AdminCli.Run(args.Skip(1).ToArray());
-        string prefix = args.Length >= 1 ? args[0] : "http://localhost:8080/";
-        if (args.Length >= 2) tokensFile = args[1]; // optional: the tokens file to use
-        if (args.Length >= 3) subsFile = args[2];   // optional: the subscriber accounts file
+        // Options: -addr host:port, -data folder, -tokens file, -subscribers file. The old form
+        // still works: <prefix> [tokens file] [subscribers file], for example http://localhost:8080/
+        string prefix = "http://localhost:8080/";
+        var positional = new List<string>();
+        for (int a = 0; a < args.Length; a++)
+        {
+            string opt = args[a].TrimStart('-');
+            if (args[a].StartsWith("-") && args[a].Length > 1)
+            {
+                if (a + 1 >= args.Length || (opt != "addr" && opt != "data" && opt != "tokens" && opt != "subscribers"))
+                {
+                    Log("usage: Broker [-addr host:port] [-data folder] [-tokens file] [-subscribers file]   |   Broker <prefix> [tokens file] [subscribers file]   |   Broker admin ...");
+                    return 2;
+                }
+                string value = args[++a];
+                if (opt == "addr") prefix = PrefixOf(value);
+                else if (opt == "data") dataDir = value;
+                else if (opt == "tokens") tokensFile = value;
+                else subsFile = value;
+            }
+            else positional.Add(args[a]);
+        }
+        if (positional.Count >= 1) prefix = positional[0];
+        if (positional.Count >= 2) tokensFile = positional[1]; // optional: the tokens file to use
+        if (positional.Count >= 3) subsFile = positional[2];   // optional: the subscriber accounts file
         if (!prefix.EndsWith("/")) prefix += "/";
-        try
-        {
-            Directory.CreateDirectory(dataDir);
-            LoadTopics();
-        }
-        catch (Exception e)
-        {
-            Log($"ERROR cannot use the data folder {Path.GetFullPath(dataDir)}: {e.Message}");
-            return 1;
-        }
         Log($"Tokens file: {Path.GetFullPath(tokensFile)} (read on every publish)");
 
         // Start listening before anything else runs, so a wrong or busy address ends the
-        // program with a clear message instead of a stack trace.
+        // program with a clear message instead of a stack trace. This must come before the data
+        // folder is loaded: loading replays the journals (and cuts back a damaged last line),
+        // which a second broker started by mistake must never do to a folder that a running
+        // broker uses. Requests that arrive meanwhile wait: they are accepted only below.
         listener = new HttpListener();
         try
         {
@@ -97,6 +124,25 @@ class Program
         {
             Log($"ERROR \"{prefix}\" is not a valid address ({e.Message}). Use a form like http://localhost:8080/ or http://+:8080/");
             return 1;
+        }
+        catch (HttpListenerException e) when (e.ErrorCode == 5 && prefix.Contains("//+:"))
+        {
+            // Windows: listening on every address needs Administrator rights or a URL reservation
+            // (enable-lan-http.ps1). Without them the broker still starts, for this computer only.
+            string loopback = "http://127.0.0.1:" + prefix.Split(':')[2];
+            Log($"WARN cannot listen on {prefix}: access denied. Listening on {loopback} instead: only this computer can connect. For other computers run enable-lan-http.ps1 once as Administrator.");
+            listener = new HttpListener();
+            try
+            {
+                listener.Prefixes.Add(loopback);
+                listener.Start();
+                prefix = loopback;
+            }
+            catch (HttpListenerException e2)
+            {
+                Log($"ERROR cannot listen on {loopback}: {e2.Message}. Is another broker (or another program) already using this port?");
+                return 1;
+            }
         }
         catch (HttpListenerException e)
         {
@@ -109,8 +155,22 @@ class Program
             return 1;
         }
 
+        try
+        {
+            Directory.CreateDirectory(dataDir);
+            // lab4.db (Db.cs, Users.cs): a database or an accounts.json that cannot be read stops the broker here
+            if (Users.Init(dataDir)) Log("accounts.json imported into lab4.db");
+            LoadTopics();
+        }
+        catch (Exception e)
+        {
+            Log($"ERROR cannot use the data folder {Path.GetFullPath(dataDir)}: {e.Message}");
+            return 1;
+        }
+
         // background delivery
         new Thread(DeliveryLoop) { IsBackground = true }.Start();
+        new Thread(SyncLoop) { IsBackground = true }.Start();
         // Ctrl+C: stop accepting and leave normally. Nothing is lost: each accepted message
         // was flushed to its journal before the publish was answered.
         Console.CancelKeyPress += (s, e) =>
@@ -138,44 +198,121 @@ class Program
         return 0;
     }
 
+    // Loads the topics when the broker starts. Each folder of the data folder is a topic; its messages come from
+    // lab4.db. A topic that has no messages in the database yet gets the messages of its folder from before the
+    // database (messages.json and the journal) once.
     static void LoadTopics()
     {
         foreach (var dir in Directory.GetDirectories(dataDir))
         {
             string topicName = Path.GetFileName(dir);
             if (!ValidTopic(topicName)) continue;
-            string file = Path.Combine(dir, "messages.json");
             var topic = new Topic { Name = topicName };
-            if (File.Exists(file))
-            {
-                try
-                {
-                    string json = File.ReadAllText(file);
-                    var msgs = JsonSerializer.Deserialize<List<Message>>(json, FileJson);
-                    if (msgs != null)
-                    {
-                        topic.Messages = msgs;
-                        long maxId = 0;
-                        foreach (var m in msgs) if (m.Id > maxId) maxId = m.Id;
-                        topic.NextId = maxId + 1;
-                    }
-                }
-                catch (Exception e)
-                {
-                    // Keep the unreadable file as it is: refuse publishes rather than
-                    // overwrite it with a new file that starts again at id 1.
-                    topic.LoadError = e.Message;
-                    Log($"ERROR topic={topicName}: cannot read {file} ({e.Message}); publishes to this topic are refused until the file is repaired or removed");
-                }
-            }
-            try { topic.Owner = Ownership.LoadOwner(dataDir, topicName); }
-            catch (IOException e)
-            {
-                topic.LoadError ??= e.Message;
-                Log($"ERROR topic={topicName}: {e.Message}; publishes to this topic are refused until the file is repaired");
-            }
-            if (topic.LoadError == null) ReplayJournal(topic);
+            if (!Db.HasMessages(topicName)) ImportLegacy(topic);
             lock (TopicsLock) Topics[topicName] = topic;
+        }
+        SyncMessages(deliver: false);
+    }
+
+    // The messages a topic had in its folder before lab4.db: messages.json and the journal. Unreadable files set
+    // LoadError, which refuses publishes to the topic; the files are left as they are.
+    static void ImportLegacy(Topic topic)
+    {
+        var old = new Topic { Name = topic.Name };
+        string file = Path.Combine(dataDir, topic.Name, "messages.json");
+        if (File.Exists(file))
+        {
+            try
+            {
+                string json = File.ReadAllText(file);
+                var msgs = JsonSerializer.Deserialize<List<Message>>(json, FileJson);
+                if (msgs != null)
+                {
+                    old.Messages = msgs;
+                    long maxId = 0;
+                    foreach (var m in msgs) if (m.Id > maxId) maxId = m.Id;
+                    old.NextId = maxId + 1;
+                }
+            }
+            catch (Exception e)
+            {
+                // Keep the unreadable file as it is: refuse publishes rather than start the topic again at id 1.
+                old.LoadError = e.Message;
+                Log($"ERROR topic={topic.Name}: cannot read {file} ({e.Message}); publishes to this topic are refused until the file is repaired or removed");
+            }
+        }
+        if (old.LoadError == null) ReplayJournal(old);
+        if (old.LoadError != null)
+        {
+            topic.LoadError = old.LoadError;
+            return;
+        }
+        if (old.Messages.Count == 0) return;
+        var rows = old.Messages.Select(m => new Db.Row { Topic = topic.Name, Id = m.Id, Sender = m.Sender, Body = m.Body, Time = m.Time });
+        if (!Db.ImportMessages(topic.Name, rows))
+        {
+            topic.LoadError = $"the messages could not be imported into {Db.FileName}";
+            Log($"ERROR topic={topic.Name}: {topic.LoadError}; publishes to this topic are refused");
+            return;
+        }
+        Log($"topic={topic.Name}: {old.Messages.Count} messages imported from the folder into {Db.FileName}");
+    }
+
+    // Adds the topics that another broker made in the data folder since this one started.
+    static void AddTopicsFromFolders()
+    {
+        foreach (var dir in Directory.GetDirectories(dataDir))
+        {
+            string name = Path.GetFileName(dir);
+            if (ValidTopic(name)) GetOrCreateTopic(name);
+        }
+    }
+
+    // Brings the messages of lab4.db into memory, in the order they were written. The messages this broker
+    // stored are in memory already; the others were written by the other broker. With deliver, each new message
+    // is also queued for the subscribers of its topic. Called after a store, before a subscription or a listing,
+    // and by SyncLoop.
+    static void SyncMessages(bool deliver = true)
+    {
+        lock (SyncGate)
+        {
+            while (true)
+            {
+                List<Db.Row> rows = Db.ReadAfter(syncedSeq, 500);
+                if (rows.Count == 0) return;
+                foreach (var row in rows)
+                {
+                    var msg = new Message { Id = row.Id, Topic = row.Topic, Sender = row.Sender, Body = row.Body, Time = row.Time };
+                    Topic topic = GetOrCreateTopic(msg.Topic);
+                    lock (topic.Lock)
+                    {
+                        topic.Messages.Add(msg);
+                        if (msg.Id >= topic.NextId) topic.NextId = msg.Id + 1;
+                    }
+                    if (deliver) DeliveryQueue.Add(new DeliveryItem { Msg = msg });
+                    syncedSeq = row.Seq;
+                }
+            }
+        }
+    }
+
+    // Looks for the messages of the other broker every SyncInterval, for the life of the broker.
+    static void SyncLoop()
+    {
+        string lastError = null;
+        while (true)
+        {
+            Thread.Sleep(SyncInterval);
+            try
+            {
+                SyncMessages();
+                lastError = null;
+            }
+            catch (Exception e)
+            {
+                if (e.Message != lastError) Log($"Sync error: {e.Message}");
+                lastError = e.Message;
+            }
         }
     }
 
@@ -241,6 +378,19 @@ class Program
         {
             Log($"{req.HttpMethod} {req.Url.AbsolutePath} from {client}");
             string path = req.Url.AbsolutePath.TrimEnd('/');
+            // the account API of the interactive clients (Program.Users.cs)
+            if (req.HttpMethod == "POST" && path == "/users") { HandleRegister(ctx, client); return; }
+            if (req.HttpMethod == "POST" && path == "/sessions") { HandleLogin(ctx, client); return; }
+            if (req.HttpMethod == "POST" && path == "/topics") { HandleCreateTopic(ctx, client); return; }
+            if (req.HttpMethod == "POST" && path == "/me/subscribe") { HandleFollow(ctx, true, client); return; }
+            if (req.HttpMethod == "POST" && path == "/me/unsubscribe") { HandleFollow(ctx, false, client); return; }
+            if (req.HttpMethod == "POST" && path == "/me/ack") { HandleAcknowledge(ctx, client); return; }
+            if (req.HttpMethod == "GET" && path == "/me/messages") { HandleFetch(ctx, client); return; }
+            if (req.HttpMethod == "POST" && TopicRoute(path, "/authenticate", out string authTopic))
+            {
+                HandleAuthenticate(ctx, authTopic, client);
+                return;
+            }
             bool isList = path == "/topics";
             bool isPublish = TopicRoute(path, "/messages", out string postTopic);
             bool isStream = TopicRoute(path, "/stream", out string streamTopic);
@@ -248,6 +398,8 @@ class Program
             // GET /topics
             if (req.HttpMethod == "GET" && isList)
             {
+                SyncMessages();
+                AddTopicsFromFolders();
                 var list = new List<object>();
                 lock (TopicsLock)
                 {
@@ -319,6 +471,13 @@ class Program
             return;
         }
         string tok = auth.Substring("Bearer ".Length).Trim();
+        // a session of the interactive clients publishes with its own token (Program.Users.cs)
+        Users.Session session = Users.SessionOf(tok);
+        if (session != null)
+        {
+            HandleSessionPublish(ctx, topicName, session, client);
+            return;
+        }
         CredLine tokenInfo = Publishers.Lookup(tokensFile, tok, out bool tokensReadable, Log);
         if (!tokensReadable)
         {
@@ -424,50 +583,12 @@ class Program
 
             // The sender is the token's publisher, not a client-supplied claim.
             string sender = tokenInfo.Name;
-
-            var topic = GetOrCreateTopic(topicName);
-            if (topic.LoadError != null)
+            Message msg = StoreMessage(topicName, sender, body, out string storeError);
+            if (msg == null)
             {
                 res.StatusCode = 500;
                 WriteText(res, "");
-                Log($"Publish refused topic={topicName} from {client}: messages.json is unreadable ({topic.LoadError})");
-                return;
-            }
-            Message msg;
-            bool saved;
-            lock (topic.Lock)
-            {
-                msg = new Message
-                {
-                    Id = topic.NextId,
-                    Topic = topicName,
-                    Sender = sender,
-                    Body = body,
-                    Time = DateTime.UtcNow
-                };
-                topic.Messages.Add(msg);
-                // saved under the topic lock, so the file always holds the latest state
-                saved = AppendJournal(topic, msg);
-                if (saved)
-                {
-                    topic.NextId++;
-                    topic.Journaled++;
-                    if (topic.Journaled >= CompactEvery && !CompactTopic(topic))
-                        Log($"WARN topic={topicName}: snapshot not updated, journal kept");
-                    // queued under the same lock, so delivery order matches id order
-                    DeliveryQueue.Add(new DeliveryItem { Msg = msg });
-                }
-                else
-                {
-                    // not saved, so not accepted: take the message back out
-                    topic.Messages.RemoveAt(topic.Messages.Count - 1);
-                }
-            }
-            if (!saved)
-            {
-                res.StatusCode = 500;
-                WriteText(res, "");
-                Log($"Publish failed (not saved) topic={topicName} from {client}");
+                Log($"Publish failed ({storeError}) topic={topicName} from {client}");
                 return;
             }
             // respond 202
@@ -591,13 +712,13 @@ class Program
         return read.Result;
     }
 
-    // What the token may do with the topic (Ownership in Accounts.cs). The owner is read from memory;
-    // a topic exists when it has an owner or a folder.
+    // What the token may do with the topic (Ownership in Accounts.cs). The owner is read from the topic's folder,
+    // which both brokers share. A topic whose owner file cannot be read is refused.
     static Access AccessTo(CredLine token, string topicName)
     {
-        string owner = "";
-        lock (TopicsLock)
-            if (Topics.TryGetValue(topicName, out var t)) owner = t.Owner;
+        string owner;
+        try { owner = Ownership.LoadOwner(dataDir, topicName); }
+        catch (IOException) { return Access.Denied; }
         bool exists = owner != "" || Ownership.FolderExists(dataDir, topicName);
         return Ownership.Decide(token, topicName, owner, exists);
     }
@@ -610,9 +731,13 @@ class Program
     {
         lock (CreateLock)
         {
-            string owner = "";
-            lock (TopicsLock)
-                if (Topics.TryGetValue(topicName, out var known)) owner = known.Owner;
+            string owner;
+            try { owner = Ownership.LoadOwner(dataDir, topicName); }
+            catch (IOException e)
+            {
+                Log($"Cannot create topic {topicName}: {e.Message}");
+                return CreateResult.Failed;
+            }
             if (owner != "" || Ownership.FolderExists(dataDir, topicName))
                 return owner == publisher ? CreateResult.SameOwner : CreateResult.Taken;
             try { Ownership.Create(dataDir, topicName, publisher); }
@@ -622,8 +747,7 @@ class Program
                 Log($"Cannot create topic {topicName}: {e.Message}");
                 return CreateResult.Failed;
             }
-            Topic t = GetOrCreateTopic(topicName);
-            lock (TopicsLock) t.Owner = publisher;
+            GetOrCreateTopic(topicName);
             return CreateResult.Created;
         }
     }
@@ -674,6 +798,7 @@ class Program
             account = AccountOf(res, authHeader, topicName, client);
             if (account == null) return;
         }
+        SyncMessages();
         var topic = GetOrCreateTopic(topicName);
         if (account != null)
         {
@@ -794,84 +919,6 @@ class Program
                 // keep the delivery thread running: one bad message must not stop the others
                 Log($"Delivery error: {e.Message}");
             }
-        }
-    }
-
-    // Writes the topic's messages through a temporary file. The caller holds topic.Lock,
-    // so the file always holds the latest state and two writes for one topic never overlap.
-    // Returns false (and logs why) when the file could not be written.
-    static bool SaveTopic(Topic topic)
-    {
-        try
-        {
-            string dir = Path.Combine(dataDir, topic.Name);
-            Directory.CreateDirectory(dir);
-            string file = Path.Combine(dir, "messages.json");
-            string tmp = file + ".tmp";
-            byte[] data = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(topic.Messages, FileJson));
-            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                fs.Write(data, 0, data.Length);
-                fs.Flush(true); // on disk before it replaces the old file
-            }
-            File.Move(tmp, file, overwrite: true);
-            return true;
-        }
-        catch (Exception e)
-        {
-            Log($"Persist error: {e.Message}");
-            return false;
-        }
-    }
-
-    // Appends one message to the topic's journal and flushes it to disk before returning.
-    // The caller holds topic.Lock. A failed write cuts the journal back to its old length,
-    // so a refused message never comes back.
-    static bool AppendJournal(Topic topic, Message msg)
-    {
-        try
-        {
-            string dir = Path.Combine(dataDir, topic.Name);
-            Directory.CreateDirectory(dir);
-            byte[] data = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msg, FileJson) + "\n");
-            using (var fs = new FileStream(Path.Combine(dir, JournalName), FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read))
-            {
-                long start = fs.Seek(0, SeekOrigin.End);
-                try
-                {
-                    fs.Write(data, 0, data.Length);
-                    fs.Flush(true);
-                }
-                catch
-                {
-                    fs.SetLength(start);
-                    throw;
-                }
-            }
-            return true;
-        }
-        catch (Exception e)
-        {
-            Log($"Persist error topic={topic.Name}: {e.Message}");
-            return false;
-        }
-    }
-
-    // Folds the journal into messages.json and then empties the journal. A crash between
-    // the two steps is harmless: ReplayJournal skips the journal lines the snapshot holds.
-    static bool CompactTopic(Topic topic)
-    {
-        if (!SaveTopic(topic)) return false;
-        try
-        {
-            File.WriteAllBytes(Path.Combine(dataDir, topic.Name, JournalName), Array.Empty<byte>());
-            topic.Journaled = 0;
-            return true;
-        }
-        catch (Exception e)
-        {
-            Log($"Persist error topic={topic.Name}: cannot empty the journal: {e.Message}");
-            return false;
         }
     }
 

@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using BrokerClientTests;
 using Grpc.Core;
 using Grpc.Net.Client;
@@ -16,27 +15,6 @@ public class GrpcBrokerScenario
 
     // The broker's entry point is internal, so it is invoked by reflection, as the program is started.
     static int CallMain(params string[] args) => (int)BrokerAssembly.EntryPoint!.Invoke(null, new object[] { args })!;
-
-    // An admin command in process, with what it printed. Entries have no name: the command prints the
-    // identity of what it added ("Added publisher id-..."), and the scenario uses that identity from then on.
-    static (int code, string output) Admin(params string[] args)
-    {
-        var saved = Console.Out;
-        var text = new StringWriter();
-        Console.SetOut(text);
-        try { return (CallMain(args), text.ToString()); }
-        finally { Console.SetOut(saved); }
-    }
-
-    static readonly Regex IdPattern = new(@"id-[0-9a-f]{16}");
-
-    // Adds a publisher or an account through the admin command, and returns its identity.
-    static string Added(params string[] args)
-    {
-        var (code, output) = Admin(args);
-        Assert.Equal(0, code);
-        return IdPattern.Match(output).Value;
-    }
 
     static int FreePort()
     {
@@ -105,17 +83,16 @@ public class GrpcBrokerScenario
         Directory.CreateDirectory(dir);
         Directory.SetCurrentDirectory(dir);
 
-        // an entry is known by the identity its add prints (the lines hold no names)
-        Added("admin", "publishers", "add", "*", "tok-ana-000001");
-        string teacher = Added("admin", "publishers", "add", "grades,news,*", "tok-teacher-0001");
-        Assert.Equal(0, CallMain("admin", "publishers", "grant", teacher, "sports"));
-        Assert.Equal(0, CallMain("admin", "publishers", "revoke", teacher, "sports"));
-        string dan = Added("admin", "publishers", "add", "*", "tok-dan-0000001");
-        Assert.Equal(0, CallMain("admin", "publishers", "rotate", dan));
-        string bob = Added("admin", "subscribers", "add", "*", "sub-bob-000001");
-        string alice = Added("admin", "subscribers", "add", "grades", "sub-alice-000001");
-        Assert.Equal(0, CallMain("admin", "subscribers", "rewind", alice, "grades", "0"));
-        Assert.Equal(0, CallMain("admin", "subscribers", "reset", alice, "grades"));
+        Assert.Equal(0, CallMain("admin", "publishers", "add", "ana", "*", "tok-ana-000001"));
+        Assert.Equal(0, CallMain("admin", "publishers", "add", "teacher", "grades,news,*", "tok-teacher-0001"));
+        Assert.Equal(0, CallMain("admin", "publishers", "grant", "teacher", "sports"));
+        Assert.Equal(0, CallMain("admin", "publishers", "revoke", "teacher", "sports"));
+        Assert.Equal(0, CallMain("admin", "publishers", "add", "dan", "*", "tok-dan-0000001"));
+        Assert.Equal(0, CallMain("admin", "publishers", "rotate", "dan"));
+        Assert.Equal(0, CallMain("admin", "subscribers", "add", "bob", "*", "sub-bob-000001"));
+        Assert.Equal(0, CallMain("admin", "subscribers", "add", "alice", "grades", "sub-alice-000001"));
+        Assert.Equal(0, CallMain("admin", "subscribers", "rewind", "alice", "grades", "0"));
+        Assert.Equal(0, CallMain("admin", "subscribers", "reset", "alice", "grades"));
         Assert.Equal(0, CallMain("admin", "subscribers", "list"));
         Assert.Equal(0, CallMain("admin", "topics"));
         Assert.Equal(0, CallMain("admin", "subscribers", "hash"));
@@ -147,7 +124,7 @@ public class GrpcBrokerScenario
         // bob (*) logs in: he starts from now, and acknowledges what he prints
         var (h1, m1, s1) = Subscribe(client, "grades", "sub-bob-000001");
         Assert.Equal("2", h1.GetValue("resume-after"));
-        Assert.Equal(bob, h1.GetValue("account"));
+        Assert.Equal("bob", h1.GetValue("account"));
         Assert.Equal(StatusCode.OK, Publish(client, "grades", "tok-teacher-0001", "live-3", out _));
         WaitFor(() => m1.Any(m => m.Body == "live-3"));
         Assert.Contains(m1, m => m.Body == "live-3");
@@ -192,7 +169,7 @@ public class GrpcBrokerScenario
         resume.Dispose();
 
         // the position file holds bob's acknowledged ids
-        string positions = File.ReadAllText(Path.Combine(dir, "broker-data", ".positions", bob + ".json"));
+        string positions = File.ReadAllText(Path.Combine(dir, "broker-data", ".positions", "bob.json"));
         Assert.Contains("\"grades\"", positions);
         string subs = File.ReadAllText(Path.Combine(dir, "subscribers.txt"));
         Assert.DoesNotContain("sub-bob-000001", subs);

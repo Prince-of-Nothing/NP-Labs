@@ -34,10 +34,9 @@ See [Lab4/README.md](./Lab4/README.md). The written report is at
 - Subscriber: `dotnet run -- <brokerUrl> <topic>`.
 
 ## Manual Lab 4 testing
-Use the guided runner instead of starting six programs by hand:
-- Phone: `~/run-lab4.sh demo both` (or the menu: `~/run-lab4.sh`).
-- PC: `.\run-lab4.ps1 demo both`.
-See [RUN-LAB4.md](./RUN-LAB4.md) for the individual broker/subscriber/publisher roles and the checks each PASS line represents.
+The runner starts each program with one command, in its own window: `./run-lab4.sh broker`, then `subscriber` and
+`publisher` (on Windows `.\run-lab4.cmd broker`, and so on). See [RUN-LAB4.md](./RUN-LAB4.md) for logging in,
+publishing, subscribing and other devices.
 
 ## Build
 All C# projects target .NET 10 (Lab 1 targets .NET 8). Build with `dotnet build` in each project folder.

@@ -1,14 +1,14 @@
-"""Live walkthrough of the four Lab 4 brokers (Go and C#, HTTP and gRPC), recorded for a video.
+"""Live walkthrough of the two Lab 4 brokers (C#, HTTP and gRPC) with the Go publishers and subscribers, recorded for a video.
 
 Every line on screen is something a real process printed: the admin commands, the publisher and
 subscriber programs, and the broker's own log. Each PASS or FAIL line is a check the script made.
 Output: a transcript (JSON lines) that render_video.py turns into the video."""
 import json, os, re, signal, socket, subprocess, sys, tempfile, time, shutil
 
-# Windows only: the programs are stopped with Ctrl+Break, and the C# programs are started with "dotnet".
+# Windows only: the programs are stopped with Ctrl+Break.
 # Settings (all optional):
-#   LAB4_BIN       the six Go programs (lab4-http-broker.exe ...), default: dist/windows-<processor> of the repository
-#                  (build them with -cover to collect coverage: see evidence/round-7-live-test/coverage-summary.md)
+#   LAB4_BIN       the six programs (lab4-http-broker.exe ...), default: dist/windows-<processor> of the repository
+#                  (build the Go clients with -cover to collect coverage: see evidence/round-7-live-test/coverage-summary.md)
 #   LAB4_GOCOVERDIR  where the Go programs write their coverage data (when they are built with -cover)
 #   LAB4_LIVE_DIR  the scratch folder of the run, default: a temporary folder
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -18,15 +18,6 @@ COV = os.environ.get("LAB4_BIN", os.path.join(_REPO, "dist", "windows-amd64"))
 GOCOVER = os.environ.get("LAB4_GOCOVERDIR", os.path.join(tempfile.gettempdir(), "lab4-live-gocover"))
 RUN = os.environ.get("LAB4_LIVE_DIR", os.path.join(tempfile.gettempdir(), "lab4-live"))
 OUT = os.path.join(RUN, "transcript.jsonl")
-CS = {
-    "http": {"broker": f"{ROOT}/part1-http/broker/bin/Debug/net10.0/Broker.dll",
-             "pub": f"{ROOT}/part1-http/publisher/bin/Debug/net10.0/Publisher.dll",
-             "sub": f"{ROOT}/part1-http/subscriber/bin/Debug/net10.0/Subscriber.dll"},
-    "grpc": {"broker": f"{ROOT}/part2-grpc/broker/bin/Debug/net10.0/Broker.dll",
-             "pub": f"{ROOT}/part2-grpc/publisher/bin/Debug/net10.0/Publisher.dll",
-             "sub": f"{ROOT}/part2-grpc/subscriber/bin/Debug/net10.0/Subscriber.dll"},
-}
-
 events = []
 clock = time.time()
 
@@ -70,54 +61,42 @@ def run(cmd, stdin=None, timeout=60):
     return p.returncode, (p.stdout + p.stderr)
 
 
-def go_bin(proto, name):
+def prog(proto, name):
     return f"{COV}/lab4-{proto}-{name}.exe"
 
 
 class Stack:
-    """One broker in one language and protocol, with its clients, driven by the same scenario."""
-    def __init__(self, lang, proto):
-        self.lang, self.proto = lang, proto
-        self.name = f"{lang}-{proto}"
+    """One broker (C#) of one protocol, with its Go clients, driven by the scenario."""
+    def __init__(self, proto):
+        self.proto = proto
+        self.name = proto
         self.dir = f"{RUN}/{self.name}"
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir, exist_ok=True)
         self.port = free_port()
-        # the Go gRPC programs take host:port; the C# programs and HTTP take a URL with a scheme
-        self.url = f"http://127.0.0.1:{self.port}" if (proto == "http" or lang == "cs") else f"127.0.0.1:{self.port}"
+        # the gRPC clients take host:port; the HTTP clients take a URL with a scheme
+        self.url = f"http://127.0.0.1:{self.port}" if proto == "http" else f"127.0.0.1:{self.port}"
         self.procs = []
         self.log = f"{self.dir}/broker.log"
         self.tails = []
-        self.env = dict(os.environ, GOCOVERDIR=GOCOVER) if lang == "go" else os.environ.copy()
+        self.env = dict(os.environ, GOCOVERDIR=GOCOVER)
 
     def cmd_broker(self):
-        if self.lang == "go":
-            return [go_bin(self.proto, "broker"), "-addr", f"127.0.0.1:{self.port}", "-data", "broker-data",
-                    "-tokens", "tokens.txt", "-subscribers", "subscribers.txt"]
-        if self.proto == "http":
-            return ["dotnet", CS["http"]["broker"], f"http://127.0.0.1:{self.port}/"]
-        return ["dotnet", CS["grpc"]["broker"], str(self.port)]
+        return [prog(self.proto, "broker"), "-addr", f"127.0.0.1:{self.port}", "-data", "broker-data",
+                "-tokens", "tokens.txt", "-subscribers", "subscribers.txt"]
 
     def admin(self, *args):
-        cmd = ([go_bin(self.proto, "broker"), "admin"] if self.lang == "go"
-               else ["dotnet", CS[self.proto]["broker"], "admin"]) + list(args)
+        cmd = [prog(self.proto, "broker"), "admin"] + list(args)
         emit("cmd", "$ broker admin " + " ".join(args))
         p = subprocess.run(cmd, cwd=self.dir, capture_output=True, text=True, timeout=120, env=self.env)
         rc, out = p.returncode, (p.stdout + p.stderr)
-        self.last_out = out
         for ln in out.replace("\r", "").split("\n"):
             if ln.strip():
                 emit("cmd", "  " + ln)
         return rc
 
-    def last_id(self):
-        # the admin command prints the identity of the entry it added: "Added publisher id-..." / "Added account id-..."
-        m = re.search(r"Added (?:publisher|account) (id-[0-9a-f]{16})", self.last_out)
-        assert m, self.last_out
-        return m.group(1)
-
     def start_broker(self):
-        emit("cmd", f"$ start the {self.lang.upper()} {self.proto.upper()} broker on port {self.port}", "cmd")
+        emit("cmd", f"$ start the {self.proto.upper()} broker on port {self.port}", "cmd")
         logf = open(self.log, "ab")
         p = subprocess.Popen(self.cmd_broker(), cwd=self.dir, stdout=logf, stderr=subprocess.STDOUT, env=self.env,
                              creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
@@ -136,10 +115,7 @@ class Stack:
 
     def publish(self, topic, sender, token, text):
         emit("cmd", f"$ publish {topic} as {sender}: {text}")
-        if self.lang == "go":
-            cmd = [go_bin(self.proto, "publisher"), self.url, topic, sender, token]
-        else:
-            cmd = ["dotnet", CS[self.proto]["pub"], self.url, topic, sender, token]
+        cmd = [prog(self.proto, "publisher"), self.url, topic, sender, token]
         rc, out = run(cmd, stdin=text + "\n", timeout=60)
         lines = [ln for ln in out.replace("\r", "").split("\n") if ln.strip() and "Publishing to" not in ln and "Type lines" not in ln]
         for ln in lines:
@@ -148,10 +124,7 @@ class Stack:
 
     def subscribe(self, name, args):
         out_path = f"{self.dir}/{name}.out"
-        if self.lang == "go":
-            cmd = [go_bin(self.proto, "subscriber"), self.url] + args
-        else:
-            cmd = ["dotnet", CS[self.proto]["sub"], self.url] + args
+        cmd = [prog(self.proto, "subscriber"), self.url] + args
         emit("cmd", f"$ subscribe {name}: " + " ".join(args))
         f = open(out_path, "wb")
         p = subprocess.Popen(cmd, cwd=self.dir, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -205,36 +178,32 @@ class Stack:
         self.sync()
 
 
-def scenario(lang, proto):
-    s = Stack(lang, proto)
-    section(f"{lang.upper()} {proto.upper()} broker  -  publishers, * accounts, topic creation, replay")
+def scenario(proto):
+    s = Stack(proto)
+    section(f"{proto.upper()} broker  -  publishers, * accounts, topic creation, replay")
     ok = True
-    s.admin("publishers", "add", "*", "tok-ana-000001")
-    who_ana = s.last_id()
-    s.admin("publishers", "add", "grades,news,*", "tok-teacher-0001")
-    who_teacher = s.last_id()
-    s.admin("subscribers", "add", "*", "sub-bob-000001")
-    who_bob = s.last_id()
-    s.admin("subscribers", "add", "grades", "sub-alice-000001")
-    who_alice = s.last_id()
+    s.admin("publishers", "add", "ana", "*", "tok-ana-000001")
+    s.admin("publishers", "add", "teacher", "grades,news,*", "tok-teacher-0001")
+    s.admin("subscribers", "add", "bob", "*", "sub-bob-000001")
+    s.admin("subscribers", "add", "alice", "grades", "sub-alice-000001")
     s.admin("publishers", "list")
     s.start_broker()
     s.publish("grades", "teacher", "tok-teacher-0001", "old-1")
     s.publish("grades", "teacher", "tok-teacher-0001", "old-2")
     alice, _ = s.subscribe("alice", ["grades", "-", "sub-alice-000001"])
-    s.wait_text(f"{s.dir}/alice.out", f'Account "{who_alice}"')
+    s.wait_text(f"{s.dir}/alice.out", 'Account "alice"')
     time.sleep(0.6); s.sync()
     s.stop_sub("alice")
     bob, bob_tail = s.subscribe("bob", ["*", "-", "sub-bob-000001"])
     ok &= s.check("bob (*) logs in: he follows every topic and starts from now",
-                  s.wait_text(f"{s.dir}/bob.out", "Following every topic") and s.wait_text(f"{s.dir}/bob.out", f'Account "{who_bob}" on topic=grades'))
+                  s.wait_text(f"{s.dir}/bob.out", "Following every topic") and s.wait_text(f"{s.dir}/bob.out", 'Account "bob" on topic=grades'))
     s.sync()
     s.publish("grades", "teacher", "tok-teacher-0001", "live-3")
-    ok &= s.check("live message on grades reaches bob", s.wait_text(f"{s.dir}/bob.out", f"[grades] {who_teacher}: live-3"))
+    ok &= s.check("live message on grades reaches bob", s.wait_text(f"{s.dir}/bob.out", "[grades] teacher: live-3"))
     s.publish("news", "teacher", "tok-teacher-0001", "n-1")
-    ok &= s.check("a topic created later (news) is followed live", s.wait_text(f"{s.dir}/bob.out", f"[news] {who_teacher}: n-1"))
+    ok &= s.check("a topic created later (news) is followed live", s.wait_text(f"{s.dir}/bob.out", "[news] teacher: n-1"))
     s.publish("sports", "ana", "tok-ana-000001", "sp-1")
-    ok &= s.check("ana (*) creates sports, and bob follows it live", s.wait_text(f"{s.dir}/bob.out", f"[sports] {who_ana}: sp-1"))
+    ok &= s.check("ana (*) creates sports, and bob follows it live", s.wait_text(f"{s.dir}/bob.out", "[sports] ana: sp-1"))
     s.sync()
     emit("cmd", "$ broker admin topics (owners are kept on disk)")
     s.publish("sports", "teacher", "tok-teacher-0001", "not mine")
@@ -248,10 +217,10 @@ def scenario(lang, proto):
         s.publish(topic, sender, "tok-ana-000001" if sender == "ana" else "tok-teacher-0001", text)
     bob2, _ = s.subscribe("bob (login again)", ["*", "-", "sub-bob-000001"])
     ok &= s.check("bob logs in again and gets every missed message on every topic, in order",
-                  s.wait_text(f"{s.dir}/bob (login again).out", f"[weather] {who_teacher}: w-1") and
-                  s.wait_text(f"{s.dir}/bob (login again).out", f"[sports] {who_ana}: sp-2"))
+                  s.wait_text(f"{s.dir}/bob (login again).out", "[weather] teacher: w-1") and
+                  s.wait_text(f"{s.dir}/bob (login again).out", "[sports] ana: sp-2"))
     s.sync()
-    pos_path = f"{s.dir}/broker-data/.positions/{who_bob}.json"
+    pos_path = f"{s.dir}/broker-data/.positions/bob.json"
     positions = json.load(open(pos_path)) if os.path.exists(pos_path) else {}
     emit("cmd", "bob's position file: " + json.dumps(positions, sort_keys=True))
     ok &= s.check("the positions moved to the newest id of every topic",
@@ -259,10 +228,10 @@ def scenario(lang, proto):
     time.sleep(0.4); s.sync()
     s.stop_sub("bob (login again)")
     s.subscribe("alice (login again)", ["grades", "-", "sub-alice-000001"])
-    s.wait_text(f"{s.dir}/alice (login again).out", f"[grades] {who_teacher}: g-4")
+    s.wait_text(f"{s.dir}/alice (login again).out", "[grades] teacher: g-4")
     got = [ln for ln in open(f"{s.dir}/alice (login again).out", encoding="utf-8", errors="replace").read().split("\n") if ln.startswith("[grades]")]
     ok &= s.check("alice gets exactly the grades messages she missed (live-3, g-4), in order",
-                  got == [f"[grades] {who_teacher}: live-3", f"[grades] {who_teacher}: g-4"])
+                  got == ["[grades] teacher: live-3", "[grades] teacher: g-4"])
     s.sync()
     s.stop_sub("alice (login again)")
     rc, out = None, None
@@ -286,7 +255,7 @@ def slow_body(port):
     """A publisher that stops sending its body gets 408 after 30 seconds (both HTTP brokers)."""
     import socket as so
     s = so.create_connection(("127.0.0.1", port), timeout=45)
-    s.sendall(b"POST /topics/grades/messages HTTP/1.1\r\nHost: 127.0.0.1:" + str(port).encode() + b"\r\nAuthorization: Bearer tok-teacher-0001\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n")
+    s.sendall(b"POST /topics/grades/messages HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer tok-teacher-0001\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n")
     t0 = time.time()
     first = s.recv(256)
     s.close()
@@ -299,27 +268,20 @@ def main():
     os.makedirs(GOCOVER, exist_ok=True)
     clock = time.time()
     results = {}
-    emit("cmd", "Lab 4 live test: the four brokers (Go and C#, HTTP and gRPC), one scenario each", "section", 2500)
-    for lang, proto in (("go", "http"), ("cs", "http"), ("go", "grpc"), ("cs", "grpc")):
-        results[f"{lang}-{proto}"] = scenario(lang, proto)
-    # the 408 on the HTTP brokers: both wait 30 seconds, in parallel threads
-    section("slow publisher: a body that never arrives gets 408 after 30 seconds (Go and C#)")
-    import threading
-    out = {}
-    def probe(name, lang):
-        st = Stack(lang, "http")
-        st.admin("publishers", "add", "grades", "tok-teacher-0001")
-        st.start_broker()
-        out[name] = slow_body(st.port)
-        st.stop_all()
-    th = [threading.Thread(target=probe, args=("go", "go")), threading.Thread(target=probe, args=("cs", "cs"))]
-    emit("cmd", "waiting 30 seconds for both HTTP brokers ...", "line", 3000)
-    for t in th: t.start()
-    for t in th: t.join()
-    for name, (status, secs) in out.items():
-        ok = "408" in status and 25 <= secs <= 45
-        results[f"{name}-408"] = ok
-        emit("cmd", f"{name}: {status} after {secs} s", "pass" if ok else "fail", 1500)
+    emit("cmd", "Lab 4 live test: the two brokers (C#, HTTP and gRPC) with the Go clients, one scenario each", "section", 2500)
+    for proto in ("http", "grpc"):
+        results[proto] = scenario(proto)
+    # the 408 on the HTTP broker: it waits 30 seconds
+    section("slow publisher: a body that never arrives gets 408 after 30 seconds")
+    st = Stack("http")
+    st.admin("publishers", "add", "teacher", "grades", "tok-teacher-0001")
+    st.start_broker()
+    emit("cmd", "waiting 30 seconds for the HTTP broker ...", "line", 3000)
+    status, secs = slow_body(st.port)
+    st.stop_all()
+    ok = "408" in status and 25 <= secs <= 45
+    results["http-408"] = ok
+    emit("cmd", f"http: {status} after {secs} s", "pass" if ok else "fail", 1500)
     with open(OUT, "w", encoding="utf-8") as f:
         for e in events:
             f.write(json.dumps(e) + "\n")

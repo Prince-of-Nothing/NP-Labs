@@ -154,16 +154,16 @@ tok-phone phone grades
 Start the broker with the localhost prefix (no admin) and two subscribers:
 
 ```powershell
-dotnet run --project Lab4/part1-http/broker -- http://localhost:8080/
-dotnet run --project Lab4/part1-http/subscriber -- http://localhost:8080 grades
-dotnet run --project Lab4/part1-http/subscriber -- http://localhost:8080 grades
+dotnet run --project Lab4/part1-http/broker -- -addr 127.0.0.1:8080
+(cd Lab4/part1-http/go && go run ./subscriber http://localhost:8080 grades)
+(cd Lab4/part1-http/go && go run ./subscriber http://localhost:8080 grades)
 ```
 
 Publish from two publishers at the same time:
 
 ```powershell
-dotnet run --project Lab4/part1-http/publisher -- http://localhost:8080 grades teacher tok-teacher
-dotnet run --project Lab4/part1-http/publisher -- http://localhost:8080 grades phone tok-phone
+(cd Lab4/part1-http/go && go run ./publisher http://localhost:8080 grades teacher tok-teacher)
+(cd Lab4/part1-http/go && go run ./publisher http://localhost:8080 grades phone tok-phone)
 ```
 
 Expected: each publish gets `202 Accepted` with a unique id and a timestamp;
@@ -194,8 +194,8 @@ not the name claimed in the JSON body.
 
 ```powershell
 dotnet run --project Lab4/part2-grpc/broker
-dotnet run --project Lab4/part2-grpc/subscriber -- http://localhost:5000 grades
-dotnet run --project Lab4/part2-grpc/publisher -- http://localhost:5000 grades teacher tok-teacher
+(cd Lab4/part2-grpc/go && go run ./subscriber localhost:5000 grades)
+(cd Lab4/part2-grpc/go && go run ./publisher localhost:5000 grades teacher tok-teacher)
 ```
 
 Expected: `Published id=N`, the subscriber receives the message; a second
@@ -219,8 +219,8 @@ The phone runs the arm64 Go binaries from `bin/arm64/` (or
 - **Lab 3**: phone `./bin/arm64/lab3-chat Phone 9000 secret`, desktop
   `dotnet run --project Lab3/csharp/Chat.csproj -- Desktop 9000 secret`. Use
   `/users`, general, `/msg Desktop ...`; the datagram logs are the proof.
-- **Lab 4 HTTP**: broker on the PC (run `enable-lan-http.ps1` for the C#
-  `http://+:8080/` prefix, or use the Go broker which binds the LAN directly);
+- **Lab 4 HTTP**: C# broker on the PC (`run-lab4.cmd broker -a 0.0.0.0:8080` listens on every
+  address; run `enable-lan-http.ps1` once if Windows refuses the wildcard);
   phone Go publisher/subscriber use `http://<pc-ip>:8080`.
 - **Lab 4 gRPC**: C# broker on the PC (`:5000`), phone Go publisher/subscriber
   use `<pc-ip>:5000`; cross-language bonus.
@@ -255,7 +255,7 @@ Captured cross-device evidence:
 - **Chat sees only one direction**: update both peers; the fixed versions send
   the general channel on every interface and correct the private IP from the
   datagram source.
-- **First token rejected (401)**: you are on an old Go broker build; the current
+- **First token rejected (401)**: you are on an old broker build; the current
   one strips a UTF-8 BOM from `tokens.txt`.
 - **`client-summary.json` missing**: clients now write
   `client-summary-<pid>.json` and `client-orders-<pid>.csv`, one set per client.

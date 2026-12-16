@@ -167,6 +167,14 @@ learning goal is therefore the mechanisms behind a correct broker: per-topic
 ordering, unique identifiers, background fan-out, persistence across restarts,
 and publisher authentication.
 
+\textbf{Final layout.} The delivered project has one implementation of each program: the two brokers
+(HTTP and gRPC) are written in C\#, and the publishers and subscribers are written in Go. Earlier rounds of
+the work also had a Go broker and C\# publishers and subscribers; they were removed to keep a single
+version of each program. The evaluation sections below record those rounds as they were run, so a mention of
+a Go broker or of a C\# client refers to code that is no longer in the repository. The checks of the final
+layout (the guided demo, the startup-script test and the automated suite) are listed in the Verified section
+of \path{Lab4/README.md}.
+
 The work pursues four objectives:
 \begin{enumerate}[itemsep=1pt]
   \item accept messages on named topics, assign per-topic identifiers and
@@ -275,15 +283,45 @@ to that topic, so the file is not overwritten; it has to be repaired or removed 
 
 \subsection{Tokens}
 The broker reads \texttt{tokens.txt}, one entry per line:
-\texttt{<token> <publisher> <topic1,topic2>}. A publish without a token, or with
+\texttt{<secret> <publisher> <topic1,topic2>}, where the secret is a salted hash of the token
+(see the two subsections below). A publish without a token, or with
 an unknown one, is rejected with 401 (HTTP) or \texttt{Unauthenticated} (gRPC). A
 valid token for a topic it does not allow is rejected with 403 or
 \texttt{PermissionDenied}. A token is always required. If the file is missing, no
-token matches, so every publish is refused: the broker fails closed. With a valid
+token matches, so every publish is refused: the broker fails closed. The file is read again at every publish, so a token added to it or removed from it applies to the next publish, with no restart; the broker logs the full path of the file when it starts and one line each time its content changes, and a file that cannot be read refuses every publish. With a valid
 token, the stored sender is the token's publisher, not a name supplied by the
-client. In the Go brokers a topic name may contain only letters, digits, hyphens
-and underscores (1 to 64 characters), because it becomes a directory name; the
-C\# brokers also accept dots, except the names \texttt{.} and \texttt{..}.
+client. Both languages use the same rule for a topic name: only letters, digits, hyphens and
+underscores, 1 to 64 characters, because the name becomes a directory name. A name with a dot,
+such as \texttt{bad.name}, is refused with 400 and creates no folder.
+
+\subsubsection{Hashed secrets (beyond the assignment)}
+The tokens file does not hold the tokens. Each line keeps
+\texttt{pbkdf2-sha256\$600000\$<salt>\$<key>}: a PBKDF2-HMAC-SHA256 key derived from the token with
+a random 16-byte salt and 600\,000 iterations, the figure that the OWASP guidance gives for this
+function. The administration commands print a new token once and store only the key. To check a
+token, the broker derives the key again from what the client sent, with the salt and the iteration
+count of the line, and compares the two keys in constant time. The Go broker uses the standard
+\texttt{crypto/pbkdf2} package and the C\# broker \texttt{Rfc2898DeriveBytes.Pbkdf2}, so both read the
+same format, and a file written by either language's administration command is read by the other.
+An older file with plain-text tokens still works, and the broker logs a warning;
+\texttt{publishers hash} stores those tokens as keys without changing them. Each token is derived
+once for each version of the file: the match is kept in memory until the file changes, so an edit,
+a rotation or a removal takes effect at the next publish. The cost has a limit. An unknown token is
+checked against every hashed line on every request, which takes about 70\,ms per line on the Go
+broker; a production broker would store a public key identifier with each line, so that one line is
+checked.
+
+\subsubsection{Topic creation and ownership (beyond the assignment)}
+A topic is created by its first message. A topic that is listed by name in a publisher's line is
+created this way and has no owner, as in the assignment. A publisher whose line also lists
+\texttt{*} may create any new topic name, and it becomes the owner of each topic it creates. The owner
+is written to \path{broker-data/<topic>/owner.txt}, so the right survives a restart. It belongs to
+the publisher's name and not to the token, so a rotation keeps it. For a topic that already exists,
+the token must list the topic or be its owner; otherwise the answer is 403 or \texttt{PermissionDenied}
+and no folder is made. A publish that is refused, has an empty body or has an invalid name creates
+nothing, because the checks come before the topic is created. Two publishers that race for the same
+new name are serialized by a lock: one creates the topic and the other receives 403. The administrator
+decides who may create topics; a token whose line has no \texttt{*} cannot create one.
 
 % ======================================================================
 \section{Part 1: The HTTP Broker}
@@ -401,8 +439,62 @@ message, and the snapshot is rewritten once every 100 messages.
 
 \subsubsection{Does a restarted broker replay history to new subscribers?}
 No. The persistence exists to keep messages and identifiers across a restart.
-Subscribers receive only messages that arrive after they subscribe, as the
+A plain subscriber receives only messages that arrive after it subscribes, as the
 laboratory requires.
+
+\subsubsection{What about a subscriber that was away?}
+The laboratory does not ask for this, and a plain subscriber does not get it. As an
+optional addition, a subscriber that is started with a name keeps the identifier of the
+last message it printed on each topic in a small file (\texttt{subscriber-<name>.state}).
+When it starts again with the same name, it sends that identifier to the broker (the HTTP
+query parameter \texttt{after}, the gRPC field \texttt{after\_id}), and the broker sends
+the messages with a higher identifier first and the live ones after them. The broker takes
+the replay and registers the subscriber under one lock, so no message is lost or repeated
+between the two. The first start of a name saves the newest identifier of the topic, so a
+subscriber that was stopped before its first message still finds what it missed. If the
+saved identifier is higher than the topic's newest one, the broker's data was reset, and
+the broker sends everything it has. The broker keeps no state for the subscriber, because it
+already keeps every message of the topic. This goes beyond the assignment. The default is
+unchanged, and a reader who takes the laboratory text strictly should be shown the plain
+subscriber first and told that the named one is an extension.
+
+\subsubsection{What about a subscriber that is only a session, with no file to keep?}
+The named subscriber above keeps its position on its own computer. A subscriber that is a
+session on a different computer each time has no such file, so a second optional addition
+lets the broker keep the position. An \emph{account} is a line
+\texttt{<secret> <account> <topics>}, with a hashed secret as for the tokens, in a second file,
+\path{subscribers.txt}, next to the
+tokens file. The token only allows reading and is not a publisher token. A subscriber that
+presents the account token (the \texttt{Authorization} header, or the gRPC
+\texttt{authorization} metadata) acknowledges every message after it has printed it, with
+\texttt{POST /topics/<topic>/ack} (gRPC: the call \texttt{Ack}). The broker stores the last
+acknowledged identifier of each account and topic in
+\path{broker-data/.positions/<account>.json}, written through a temporary file and flushed
+before the rename, and it never moves a position back, so a late acknowledgement cannot undo
+a newer one. The next time the account subscribes, the broker sends every message after that
+identifier first, taken from the archive it already keeps, and the live ones after them,
+under the same topic lock as before, so no message is lost or repeated between the two. The
+first start of an account follows from the newest identifier. Delivery is at least once: a
+crash between printing and acknowledging repeats one message and never loses one. A token
+that is not an account is refused with 401 and a topic outside the account's list with 403.
+This also goes beyond the assignment. A subscriber without a token behaves as before, and
+the default stays live-only.
+
+\subsubsection{How are the publishers' keys and the accounts managed?}
+The laboratory only says that the tokens come from a file. As an optional addition, each
+broker has an \texttt{admin} command that edits the tokens file and the accounts file.
+\texttt{publishers} and \texttt{subscribers} accept \texttt{list}, \texttt{add},
+\texttt{remove}, \texttt{grant}, \texttt{revoke} and \texttt{rotate}; \texttt{subscribers}
+also accepts \texttt{rewind} (replay after a chosen identifier) and \texttt{reset} (forget the
+position); and \texttt{topics} shows the stored topics, their sizes and owners, without changing
+anything. A token that is not given is made of 32 random hex digits. A token is printed once, when it is
+made, and the lists show \texttt{hashed} for every stored secret. \texttt{publishers hash} and
+\texttt{subscribers hash} convert plain-text secrets to hashes. A publisher's list may contain
+\texttt{*}, which lets the publisher create topics (see above). The command works on the files
+line by line, so comments and line ends stay, and a running broker reads both files at every
+use, so no restart is needed. It is deliberately not a network interface: the laboratory's
+table of HTTP methods and the gRPC contract stay as they are, and whoever can run the command
+on the broker's machine can edit the files anyway. The four brokers print the same text.
 
 \subsection{Task 3: Strangers}
 A publish without a token, or with an unknown one, returns 401 and a
@@ -437,8 +529,9 @@ No. The sender is the publisher named in \texttt{tokens.txt} for the token that
 was used. A client-supplied sender field is ignored when authentication is on.
 
 \subsubsection{Is the token scheme secure?}
-Not by itself. Tokens are static, stored in plain text and sent without TLS. The
-scheme is adequate for a trusted laboratory network and is not a deployment
+Not by itself. Tokens are static and are sent without TLS. The file keeps only salted
+hashes of them, so a copy of the file does not reveal them, but a leaked token works until it is
+rotated. The scheme is adequate for a trusted laboratory network and is not a deployment
 design.
 
 % ======================================================================
@@ -571,6 +664,15 @@ same temporary-file snapshot. After a restart the next publish got
 \subsubsection{Why does the gRPC broker need the same persistence as Part 1?}
 The laboratory defines one behaviour for both parts. Sharing the scheme means the
 restart results are directly comparable, and only the transport changes.
+
+\subsubsection{Do the optional extensions exist in the gRPC part too?}
+Yes, with the same behaviour. The proto file keeps the laboratory's three calls and the
+fields 1 to 5 of \texttt{Message} as given. The account feature adds one unary call,
+\texttt{Ack(AckRequest)}, and its two messages after them, and the account token travels in
+the \texttt{authorization} metadata like a publisher token. The response headers
+\texttt{account}, \texttt{resume-after} and \texttt{last-id} tell the subscriber what the
+broker did. A client that does not use the extension sees exactly the given contract, and the
+\texttt{admin} command is the same as in Part 1.
 
 \subsection{Task 3: Strangers}
 The token is sent in the \texttt{authorization} metadata. A call with no token
@@ -761,9 +863,102 @@ gaps or duplicates. With six concurrent HTTP publishers, 236 were acknowledged a
 were on disk. With one gRPC publisher, 152 were acknowledged and 152 were on disk; the
 publish in flight at the kill was refused and was not stored. After each kill the broker
 restarted and the next publish continued the numbering. A torn last journal line and a
-damaged middle line were also checked by hand. The C\# brokers received the same change,
-but they have not been compiled or run since it; the 2026-12-03 checks used the code from
-before this change.
+damaged middle line were also checked by hand. The C\# brokers received the same change. They were built with .NET SDK 10.0.115 and given the same kill test on one Linux machine: with one
+HTTP publisher 560 messages were acknowledged and the next identifier after the restart was 561, and
+with one gRPC publisher 616 were acknowledged and the next identifier was 617, so no acknowledged
+message was lost. The 2026-12-03 two-device checks used the code
+from before this change.
+
+\textbf{Round 4} added three things to the four brokers and the four subscribers. The
+brokers read the tokens file again at every publish. A subscriber takes one topic or
+several, separated by commas, with one stream per topic. A subscriber that is started
+with a name receives the messages it missed while it was away, as described in the
+answer on a subscriber that was away; it is optional and goes beyond the laboratory.
+The following was tested on one Linux machine with the Go brokers and with the C\# brokers
+(built with .NET SDK 10.0.115), for HTTP and for gRPC. A token added to the file worked on
+the next publish and a removed one was refused; a file with tabs and CRLF line ends, or
+with a UTF-8 or UTF-16 byte order mark, was accepted; a folder or a missing file in its
+place refused every publish. A named subscriber that was stopped and started again
+received exactly the messages published meanwhile, also when it had been stopped before
+its first message, when the broker was killed with \texttt{kill -9} and restarted in
+between, and on two topics at once. A subscriber without a name received none of the old
+messages. A saved identifier above the topic's newest one made the broker send
+everything, a state file written for another broker was ignored, and an invalid name was
+refused. A named subscriber that connected while a publisher was sending received exactly
+the identifiers after its saved one, in order, with no gap and no duplicate: 6 to 400
+with the Go HTTP broker, 6 to 200 with the Go gRPC broker, 6 to 400 with the C\# HTTP
+broker and 6 to 250 with the C\# gRPC broker. The C\# programs were run on Linux only, not
+on Windows, and the two-device run was not repeated with this code.
+
+\textbf{Round 5} read the laboratory sheet against the code once more, tightened the error
+handling, and added two optional features that go beyond the laboratory. The check found one
+real fault: a single client could stop the C\# HTTP broker. When a connection was already
+closed, \texttt{HttpListener} threw a \texttt{NullReferenceException} while the broker read the
+client's address, outside the code that catches errors, and the process ended. The handler is
+now wrapped, and the broker survived 800 aborted connections. Both languages now answer a
+missing, empty or invalid body with 400, a body above 1 MiB with 413, a wrong method on a known
+path with 405 and an \texttt{Allow} header, and a topic name that is not 1 to 64 letters,
+digits, \texttt{\_} or \texttt{-} with 400, without creating a folder; a gRPC publish with an
+empty body is \texttt{InvalidArgument}. The Go HTTP broker times out a publisher that is too slow
+to send its body (408) without limiting the open subscriber streams. Snapshots, journals and
+positions are flushed to disk, both gRPC brokers send keepalive pings, Ctrl+C stops every
+broker with a log line and exit code 0, and a port that is already in use ends it with an error
+line and exit code 1. The optional features are the subscriber accounts and the
+\texttt{admin} command described in the answers above; the default behaviour is unchanged.
+
+\textbf{Round 6} made the secrets safer and made the runners usable on more systems. The tokens
+and the subscriber accounts are stored as salted hashes, and a publisher line with \texttt{*} may
+create topics and owns them (both described in the tokens section). The C\# HTTP broker answers 408
+to a publisher that stops sending its body, after 30 seconds, as the Go broker does. The guided
+runners start with one command on Linux, macOS and Windows: they build the six programs for the
+computer, and they copy the sample tokens and accounts on the first run.
+
+The round 6 checks were run on the Windows PC (Windows 11 IoT Enterprise LTSC 2024, Go 1.27.4, .NET SDK
+10.0.404). The automated suite, \path{Lab4/tests/lab4_suite.py}, passed 266 of 266 checks. It covers the
+administration commands (both brokers print the same lists), the input rules and the 408 for both HTTP
+brokers, two publishers into one topic, a stalled subscriber, accounts with every broker and client pair,
+topic creation and ownership over HTTP and gRPC (including a race and a restart), and the hashed secrets,
+where each broker reads the file written by the other language's administration command. On Windows the
+suite stops the processes with a small signal shim, described in the suite. The guided demo passed its 44
+checks for both protocols with the PowerShell runner and with the bash runner under Git Bash. The Linux
+and macOS runs were not repeated in this round.
+
+	extbf{Round 7} made subscriber accounts follow every topic. An account whose line lists 	exttt{*}
+follows all topics: the subscriber reads the topic list every two seconds and follows topics created later.
+Closed and started again, it logs in on every topic and receives what it missed, in order, once. The first
+login of an account starts from the newest message of each topic that exists at that moment; a topic that
+appears later is read from its first message. A refused account token ends the subscriber with a message that
+says how to create the account, and exit code 1. The C\# HTTP broker now exits at once on Ctrl+C.
+
+The round 7 checks are in \path{Lab4/evidence/round-7-live-test}. The suite passed 354 of 354 checks with
+instrumented Go binaries. A live walkthrough of the four brokers, each with its own clients, passed 46 of 46
+checks, including the replay of the subscriber accounts and the 408 on both HTTP brokers. Statement coverage
+of the Go programs, from the suite and the live run together, was 61.9\% for the gRPC broker and 75.8\% for
+the HTTP broker. The C\# brokers, driven in process by two test projects, reached 69.8\% of the lines of the
+HTTP broker and 67.9\% of the hand-written lines of the gRPC broker. The clients are measured only in Go, and
+their numbers are a lower bound, because a forced exit writes no coverage data.
+
+The following was tested on one Linux machine (C\# built with .NET SDK 10.0.115, zero warnings
+in all six projects). The HTTP robustness suite passed 32 of 32 checks with the Go broker and
+34 of 34 with the C\# broker. The account and administration suite, 53 checks, passed on all
+eight combinations of broker language and client language, for HTTP and for gRPC. Among them:
+two publishers with different tokens wrote 30 messages each into one topic at the same time,
+and one subscriber received all 60, each publisher's in order, with the identifiers 1 to 72 on
+disk and no gap or duplicate; an account that had been away received exactly the missed
+messages, in order, and acknowledged messages were not sent again; an account on two topics
+kept two positions; \texttt{rewind} replayed from a chosen identifier and \texttt{reset} made
+the next start follow from the newest one; a token on a topic outside its list gave 403 or
+\texttt{PermissionDenied} and an unknown token 401 or \texttt{Unauthenticated}; a publisher
+added, changed, rotated or removed with the admin command took effect on the next publish; and
+the commands refused duplicates, bad names, short tokens, unknown names and revoking the last
+topic, and left the comments of the files in place. The acknowledgement was also checked on
+all four brokers directly (16 of 16 checks over HTTP, 12 of 12 over gRPC). A named subscriber
+that resumed while a publisher was sending received exactly the identifiers 6 to 300 in order
+from both C\# brokers, and the Go brokers passed the same race test again. The guided runner
+passed all 44 checks of its two demos, which now include the accounts.
+
+The rounds before round 6 were made on one Linux machine only. The arm64 binaries and the
+two-device run were not repeated with this code.
 
 These stress runs are single-machine results. The post-fix Go code was also
 re-tested across the phone and the PC (Section~\ref{sec:android-run}); that run
@@ -895,8 +1090,13 @@ came after that run and has not been repeated across the two devices. The 200-pu
 stress tests remain
 single-machine results.
 
+Round 5 added two optional features beyond the laboratory, subscriber accounts that let the broker
+keep a subscriber's position and an administration command for the tokens and accounts
+(Section~\ref{sec:changes}); the default behaviour is unchanged. Round 6 added hashed secrets, topic
+creation with ownership and the one-command runners, which are beyond the laboratory as well.
+
 Future work would add replication or partitioning to remove the single-node
-failure point; durable subscriptions and replay for late subscribers; bounded
+failure point; access control for the administration beyond file permissions, or a network interface for it if several operators need one; bounded
 queues with backpressure in the C\# brokers; TLS and token rotation; and a load
 study with many publishers, subscribers and brokers. A formal model of the
 delivery and persistence rules would allow the identifier and restart invariants
@@ -909,156 +1109,35 @@ The complete source code is in the NP-Labs repository, in the \path{Lab4} folder
 \url{https://github.com/Prince-of-Nothing/NP-Labs}
 \end{center}
 
-\begin{lstlisting}[caption={Build and start the HTTP broker and clients.}]
+The simplest way to start is the guided runner. On Linux and macOS, from the repository root,
+\texttt{./run-lab4.sh demo} runs the complete demo for both protocols and prints a PASS or FAIL line for
+each check; on Windows the same command is \texttt{run-lab4.cmd demo}. The runner builds the programs for
+the computer and needs Go 1.26 or later (publishers and subscribers) and the .NET SDK 10 (brokers). The manual
+commands below do the same steps by hand.
+
+\begin{lstlisting}[caption={Build and start the HTTP broker (C\#) and clients (Go).}]
+dotnet run --project Lab4/part1-http/broker -- -addr 0.0.0.0:8080
 cd Lab4/part1-http/go
-go build -o broker ./broker
-go build -o publisher ./publisher
-go build -o subscriber ./subscriber
-./broker -addr :8080
-
-dotnet run --project Lab4/part1-http/subscriber -- http://192.168.1.41:8080 grades
-dotnet run --project Lab4/part1-http/publisher -- http://192.168.1.41:8080 grades teacher tok-teacher
+go run ./subscriber http://192.168.1.41:8080 grades
+go run ./publisher http://192.168.1.41:8080 grades teacher tok-teacher
 \end{lstlisting}
 
-\begin{lstlisting}[caption={Build and start the gRPC broker and clients.}]
-cd Lab4/part2-grpc
-dotnet run --project broker            # gRPC broker on port 5000
-dotnet run --project subscriber -- 192.168.1.41:5000 grades
-dotnet run --project publisher -- 192.168.1.41:5000 grades teacher tok-teacher
+\begin{lstlisting}[caption={Build and start the gRPC broker (C\#) and clients (Go).}]
+dotnet run --project Lab4/part2-grpc/broker -- -addr 0.0.0.0:5000
+cd Lab4/part2-grpc/go
+go run ./subscriber 192.168.1.41:5000 grades
+go run ./publisher 192.168.1.41:5000 grades teacher tok-teacher
 \end{lstlisting}
 
-For the Android side, each Go command is cross-built for the phone's CPU:
-\begin{lstlisting}[caption={Cross-build one Go command for the Android phone.}]
+For the Android side, each Go client is cross-built for the phone's CPU:
+\begin{lstlisting}[caption={Cross-build one Go client for the Android phone.}]
+cd Lab4/part1-http/go
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-  go build -o dist/linux-arm64/lab4-http-broker ./broker
+  go build -o dist/linux-arm64/lab4-http-subscriber ./subscriber
 \end{lstlisting}
-The six binaries used in this run are in the phone build tree's
-\path{dist/linux-arm64/}; the folder is ignored by Git, so it must be rebuilt
-with the command above. The C\# projects target \texttt{net10.0} and are built
-with \texttt{dotnet build <project> -c Release}; all six build with .NET SDK
-10.0.403.
-
-% ======================================================================
-\section{Beyond the Assignment: Interactive Accounts \& Topics}
-% ======================================================================
-
-The interactive feature is an \textbf{opt-in extension} that lets subscribers and publishers manage their
-topic subscriptions and entered topics at runtime, without restarting the broker or the clients.
-All defaults are unchanged: a broker started without the flag behaves exactly as before, and a
-plain subscriber or publisher without the interactive flag works as the assignment requires.
-
-\subsection{Broker flag}
-
-\begin{itemize}
-  \item \texttt{-open-registration} --- enables the self-service endpoints (\texttt{/accounts/register},
-    \texttt{/accounts/login}, \texttt{/subscriptions}, \texttt{/publishers/topics/...}). The flag is optional;
-    without it the interactive endpoints return 404. The broker still reads \texttt{tokens.txt} and
-    \texttt{subscribers.txt} on every use, so admin-created accounts and tokens work immediately.
-\end{itemize}
-
-\subsection{Client flags}
-
-\begin{itemize}
-  \item Subscriber: \texttt{-interactive} --- starts the subscriber in interactive mode. It prints a prompt
-    and accepts slash commands.
-  \item Publisher: \texttt{-interactive} --- starts the publisher in interactive mode. It prints a prompt
-    and accepts slash commands.
-\end{itemize}
-
-\subsection{Broker endpoints (enabled by \texttt{-open-registration})}
-
-\begin{table}[H]
-\centering
-\small
-\begin{tabularx}{\textwidth}{@{}l l X@{}}
-\toprule
-\textbf{HTTP} & \textbf{gRPC} & \textbf{Purpose} \\
-\midrule
-\texttt{POST /accounts/register} & \texttt{RegisterAccount} & Create a subscriber or publisher account; returns a token and identity. Body: \texttt{\{"password": "...", "topics": "grades,news", "publisher": false\}} \\
-\texttt{POST /accounts/login} & \texttt{LoginAccount} & Verify a token and return its type, identity and allowed topics. Body: \texttt{\{"token": "..."\}} \\
-\texttt{GET /subscriptions} & \texttt{ListSubscriptions} & List the topics the account is currently subscribed to. \\
-\texttt{PUT /subscriptions/<topic>} & \texttt{SubscribeTopic} & Subscribe the account to a topic (if allowed by its grant list). \\
-\texttt{DELETE /subscriptions/<topic>} & \texttt{UnsubscribeTopic} & Unsubscribe from a topic (position is kept; the next subscription resumes from it). \\
-\texttt{POST /publishers/topics/<topic>} & \texttt{EnterTopic} & Mark that the publisher is actively publishing to this topic (live stream starts). \\
-\texttt{DELETE /publishers/topics/<topic>} & \texttt{LeaveTopic} & Mark that the publisher left the topic (position kept; re-enter resumes live stream). \\
-\bottomrule
-\end{tabularx}
-\caption{Interactive broker endpoints (extension, opt-in via \texttt{-open-registration}).}
-\label{tab:interactive-endpoints}
-\end{table}
-
-All endpoints require a valid token in the \texttt{Authorization: Bearer <token>} header (HTTP) or
-\texttt{authorization} metadata (gRPC). Subscriber endpoints accept subscriber account tokens;
-publisher endpoints accept publisher tokens. A refused token returns 401 / \texttt{Unauthenticated};
-a topic not in the account's grant list returns 403 / \texttt{PermissionDenied}.
-
-\subsection{Slash commands (interactive clients)}
-
-\textbf{Subscriber} (\texttt{subscriber -interactive}):
-
-\begin{table}[H]
-\centering
-\small
-\begin{tabularx}{\textwidth}{@{}l X@{}}
-\toprule
-\textbf{Command} & \textbf{Effect} \\
-\midrule
-\texttt{/sub <topic>} & Subscribe to a topic (if allowed by the account's grant list). \\
-\texttt{/unsub <topic>} & Unsubscribe from a topic; the broker keeps the position, so the next \texttt{/sub} resumes from it. \\
-\texttt{/topics} & List currently subscribed topics and all broker topics. \\
-\texttt{/quit} & Exit the program. \\
-\bottomrule
-\end{tabularx}
-\caption{Subscriber interactive slash commands (extension).}
-\label{tab:interactive-sub-commands}
-\end{table}
-
-\textbf{Publisher} (\texttt{publisher -interactive}):
-
-\begin{table}[H]
-\centering
-\small
-\begin{tabularx}{\textwidth}{@{}l X@{}}
-\toprule
-\textbf{Command} & \textbf{Effect} \\
-\midrule
-\texttt{/enter <topic>} & Enter a topic (starts the live stream to subscribers of that topic). \\
-\texttt{/leave <topic>} & Leave a topic (stream stops; re-enter restarts the live stream without a process restart). \\
-\texttt{/use <topic>} & Switch the default topic for subsequent messages. \\
-\texttt{/topics} & List entered topics and all broker topics. \\
-\texttt{/login <token>} & Change the publisher token. \\
-\texttt{/quit} & Exit the program. \\
-\bottomrule
-\end{tabularx}
-\caption{Publisher interactive slash commands (extension).}
-\label{tab:interactive-pub-commands}
-\end{table}
-
-Lines that start with \texttt{/} are commands and are not sent. A line starting with \texttt{//} sends a
-single \texttt{/} as a message.
-
-\subsection{Behavior}
-
-\begin{itemize}
-  \item \textbf{Opt-in}: the feature is off by default. A broker without \texttt{-open-registration} does not
-    expose the endpoints; a client without \texttt{-interactive} runs in the original non-interactive
-    mode. All existing scripts, tests and demos work unchanged.
-  \item \textbf{Positions preserved}: when a subscriber unsubscribes (\texttt{/unsub}) or a publisher leaves
-    (\texttt{/leave}), the broker keeps the account's acknowledged position for that topic. The next
-    subscription or re-enter resumes the live stream from that position without restarting the
-    client or the broker.
-  \item \textbf{Live stream restart}: \texttt{/leave} followed by \texttt{/enter} on the same topic restarts the
-    live delivery immediately; the process stays running.
-  \item \textbf{No new state required}: the broker stores active subscriptions and entered topics in
-    \texttt{broker-data/.positions/subscriptions\_<id>.txt} and \texttt{entered\_<id>.txt}, written atomically
-    through temporary files, so the information survives a broker restart.
-\end{itemize}
-
-\subsection{Test coverage}
-
-The automated suite (\texttt{tests/lab4\_suite.py}) was extended with an \texttt{interactive} phase that
-exercises the endpoints and slash commands against all four broker/client combinations
-(Go/C\# broker with Go/C\# client, HTTP and gRPC). The phase checks registration, login,
-subscribe/unsubscribe, enter/leave, position preservation, and live stream restart.
+The phone runs publishers and subscribers; the broker needs .NET and runs on the computer. The
+runners build the programs for the computer they run on into \path{dist/<system>-<processor>} on
+the first run (the Go clients with \texttt{go build}, the brokers with \texttt{dotnet publish}); the folder
+is ignored by Git. The C\# projects target \texttt{net10.0}.
 
 \end{document}

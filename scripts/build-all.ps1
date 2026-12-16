@@ -76,23 +76,17 @@ Publish-Dotnet "lab1" "Lab1/Lab1.csproj"
 Publish-Dotnet "lab2-server-cs" "Lab2/csharp/Server/Server.csproj"
 Publish-Dotnet "lab2-client-cs" "Lab2/csharp/Client/Client.csproj"
 Publish-Dotnet "lab3-chat-cs" "Lab3/csharp/Chat.csproj"
-Publish-Dotnet "lab4-http-broker-cs" "Lab4/part1-http/broker/Broker.csproj"
-Publish-Dotnet "lab4-http-publisher-cs" "Lab4/part1-http/publisher/Publisher.csproj"
-Publish-Dotnet "lab4-http-subscriber-cs" "Lab4/part1-http/subscriber/Subscriber.csproj"
-Publish-Dotnet "lab4-grpc-broker-cs" "Lab4/part2-grpc/broker/Broker.csproj"
-Publish-Dotnet "lab4-grpc-publisher-cs" "Lab4/part2-grpc/publisher/Publisher.csproj"
-Publish-Dotnet "lab4-grpc-subscriber-cs" "Lab4/part2-grpc/subscriber/Subscriber.csproj"
+Publish-Dotnet "lab4-http-broker" "Lab4/part1-http/broker/Broker.csproj"
+Publish-Dotnet "lab4-grpc-broker" "Lab4/part2-grpc/broker/Broker.csproj"
 
 $goTargets = @(
   @{ name = "lab2-server-go";   dir = "Lab2/go/server";        target = "." },
   @{ name = "lab2-client-go";   dir = "Lab2/go/client";        target = "." },
   @{ name = "lab3-chat-go";     dir = "Lab3/go";               target = "." },
-  @{ name = "lab4-http-broker-go";      dir = "Lab4/part1-http/go"; target = "./broker" },
-  @{ name = "lab4-http-publisher-go";   dir = "Lab4/part1-http/go"; target = "./publisher" },
-  @{ name = "lab4-http-subscriber-go";  dir = "Lab4/part1-http/go"; target = "./subscriber" },
-  @{ name = "lab4-grpc-broker-go";      dir = "Lab4/part2-grpc/go"; target = "./broker" },
-  @{ name = "lab4-grpc-publisher-go";   dir = "Lab4/part2-grpc/go"; target = "./publisher" },
-  @{ name = "lab4-grpc-subscriber-go";  dir = "Lab4/part2-grpc/go"; target = "./subscriber" }
+  @{ name = "lab4-http-publisher";   dir = "Lab4/part1-http/go"; target = "./publisher" },
+  @{ name = "lab4-http-subscriber";  dir = "Lab4/part1-http/go"; target = "./subscriber" },
+  @{ name = "lab4-grpc-publisher";   dir = "Lab4/part2-grpc/go"; target = "./publisher" },
+  @{ name = "lab4-grpc-subscriber";  dir = "Lab4/part2-grpc/go"; target = "./subscriber" }
 )
 
 foreach ($t in $goTargets) {
@@ -133,15 +127,14 @@ Lab 3:
   win-x64/lab3-chat-go.exe Alice 9000 secret
   linux-arm64/lab3-chat-go Phone 9000 secret
 
-Lab 4 HTTP:
-  win-x64/lab4-http-broker-cs/Broker.exe http://localhost:8080/
-  win-x64/lab4-http-subscriber-cs/Subscriber.exe http://localhost:8080 grades
-  win-x64/lab4-http-publisher-cs/Publisher.exe http://localhost:8080 grades teacher tok-teacher
-
-Lab 4 gRPC:
-  win-x64/lab4-grpc-broker-cs/Broker.exe
-  win-x64/lab4-grpc-subscriber-cs/Subscriber.exe http://localhost:5000 grades
-  win-x64/lab4-grpc-publisher-cs/Publisher.exe http://localhost:5000 grades teacher tok-teacher
+Lab 4 (the brokers are C#, the publishers and subscribers are Go):
+  win-x64/lab4-http-broker/lab4-http-broker.exe -addr 0.0.0.0:8080
+  win-x64/lab4-grpc-broker/lab4-grpc-broker.exe -addr 0.0.0.0:5000
+  win-x64/lab4-http-subscriber.exe http://localhost:8080 grades
+  win-x64/lab4-http-publisher.exe http://localhost:8080 grades teacher tok-teacher
+  win-x64/lab4-grpc-subscriber.exe localhost:5000 grades
+  win-x64/lab4-grpc-publisher.exe localhost:5000 grades teacher tok-teacher
+  (run-lab4.ps1 builds the same programs into dist/windows-amd64 the first time a command needs them.)
 
 Token file (ASCII, in the broker working directory):
   tok-teacher teacher grades,news

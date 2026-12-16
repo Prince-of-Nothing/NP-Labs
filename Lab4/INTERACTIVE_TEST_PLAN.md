@@ -1,5 +1,8 @@
 # Lab 4 Interactive Features Test Plan
 
+> **Layout note.** This is an older plan. The project now has one implementation of each program: C# brokers and Go publishers/subscribers. The Go brokers and the C# clients named below were removed, and the builds are `lab4-<proto>-broker` (C#) and `lab4-<proto>-publisher|subscriber` (Go).
+
+
 ## New Test Phase: "Interactive Accounts & Topics"
 
 This document describes the test suite extension for Lab 4's **new interactive features** (to be implemented). The tests cover self-service account registration, login, subscription management, and publisher topic entry — all exposed as HTTP/JSON endpoints on the broker (opt-in via `-open-registration`).

@@ -1,165 +1,43 @@
-# Lab 4 — manual test cheat sheet
+# Lab 4: manual test with the three commands
 
-Lab 4 is **not one program**. Each protocol has three separate console programs:
+A short manual check of both protocols, on one computer. A phone is optional. The commands and their options
+are in [RUN-LAB4.md](RUN-LAB4.md).
 
-| Part | Broker | Publisher | Subscriber |
-|---|---|---|---|
-| HTTP | `lab4-http-broker` | `lab4-http-publisher` | `lab4-http-subscriber` |
-| gRPC | `lab4-grpc-broker` | `lab4-grpc-publisher` | `lab4-grpc-subscriber` |
+Open three windows in the repository root. On Windows use `.\run-lab4.cmd`, elsewhere `./run-lab4.sh`.
 
-The broker must stay running while publishers and subscribers connect. The
-guided runner starts all three, runs the checks and prints `PASS`/`FAIL`.
+## 1. HTTP
 
-## Quickest test
+| Window | Command | Then type |
+|---|---|---|
+| 1 | `broker` | nothing; leave it running |
+| 2 | `subscriber` | `/register "bob" "bobpass"`, then `/subscribe "grades"` |
+| 3 | `publisher` | `/register "ana" "anapass"`, `/create_topic "grades" "topicpw"`, `/publish "grades" "hello"` |
 
-Phone:
+Window 2 prints `grades #<id> ana: hello` within about a second.
 
-```bash
-~/run-lab4.sh
-```
+Still in window 3 (`/exit` leaves a prompt or focus mode):
 
-Choose `3` for both demos, or run them directly:
+- `/publish_focus "grades"`, type two lines, `/exit`. Both lines reach window 2.
+- In window 2, Ctrl+C. In window 3, publish two messages. Start the subscriber again, and in it type
+  `/login "bob" "bobpass"`. The two messages are printed first.
+- In window 2, `/unsubscribe "grades"`. Publish once more in window 3: window 2 prints nothing.
 
-```bash
-~/run-lab4.sh demo http
-~/run-lab4.sh demo grpc
-~/run-lab4.sh demo both
-```
+## 2. Restart
 
-The demo uses ports `18080` (HTTP) and `15000` (gRPC), so it can run while the live demo uses `8080`/`5000`.
+Stop the broker (Ctrl+C in window 1) and start it again. Publish in window 3 without authenticating again: the
+publisher logs in by itself and the topic is still its own. A subscriber that is still running logs in by itself too,
+and keeps receiving.
 
-Expected output includes:
+## 3. gRPC
 
-```text
-PASS HTTP Task 1: subscriber received 3 messages (3)
-PASS HTTP Task 3: no token (401)
-PASS HTTP Task 3: unknown token (401)
-PASS HTTP Task 3: wrong topic (403)
-PASS HTTP Task 3: allowed token (202)
-PASS HTTP Task 2: 4 messages persisted before restart (4)
-PASS HTTP Task 2: 5 messages persisted after restart (5)
-PASS HTTP Task 2: next id is 5 (5)
-```
+Repeat section 1 with `broker -p grpc` in window 1. The gRPC broker listens on port 5000. The clients find the
+broker that is running, so the commands of sections 1 and 2 stay the same. A client that finds no broker still
+starts: type `/port 5000` at its prompt first. Both brokers can also run at once on
+the same folder: then an account made through one works on the other, and a message published through one is
+delivered to the subscribers of the other (the default folder `~/lab4-data` is shared).
 
-The gRPC demo prints the same checks with `Unauthenticated` and
-`PermissionDenied`.
+## 4. Another device (optional)
 
-PC:
-
-```powershell
-cd C:\Users\Unknown\Documents\NP-Labs
-.\run-lab4.ps1 demo both
-```
-
-If PowerShell blocks it:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\run-lab4.ps1 demo both
-```
-
-## What is where
-
-- Phone runner: `~/run-lab4.sh`
-- Phone repo runner: `~/NP-Labs/run-lab4.sh`
-- PC runner: `~/NP-Labs/run-lab4.ps1`
-- Full guide: `~/RUN-LAB4.md`
-- Repo guide: `~/NP-Labs/RUN-LAB4.md`
-
-## Run the roles manually
-
-Open three terminals on the phone:
-
-```bash
-# Terminal 1 — broker
-~/run-lab4.sh broker http
-
-# Terminal 2 — subscriber
-~/run-lab4.sh subscribe http http://127.0.0.1:8080 grades
-
-# Terminal 3 — publisher; type one line per message
-~/run-lab4.sh publish http http://127.0.0.1:8080 grades Phone phone_Phn7kR2wZa3B
-```
-
-gRPC variant:
-
-```bash
-~/run-lab4.sh broker grpc
-~/run-lab4.sh subscribe grpc 127.0.0.1:5000 grades
-~/run-lab4.sh publish grpc 127.0.0.1:5000 grades Phone phone_Phn7kR2wZa3B
-```
-
-<<<<<<< Updated upstream
-=======
-One subscriber on several topics, and a named subscriber that catches up:
-
-```bash
-~/run-lab4.sh subscribe http http://127.0.0.1:8080 grades,news          # two topics
-~/run-lab4.sh subscribe http http://127.0.0.1:8080 grades,news phone    # named: also gets what it missed
-```
-
-To try the catch-up by hand: start the named subscriber, stop it with Ctrl+C,
-publish a message, start it again with the same name. The missed message arrives
-first. A subscriber without a name gets only the messages published after it
-subscribed (the assignment's rule); the catch-up for named subscribers is an
-addition.
-
-Subscriber accounts and the admin commands (optional, beyond the assignment; see `RUN-LAB4.md`):
-
-```bash
-~/run-lab4.sh admin http subscribers add grades,news          # prints the account's token and its id (id-...)
-~/run-lab4.sh subscribe http http://127.0.0.1:8080 grades,news - <account's token>
-~/run-lab4.sh admin http publishers list                      # who may publish where, with their ids
-```
-
-Stop bob with Ctrl+C, publish a message, start bob again with the same token: the
-broker (not a file on the subscriber's computer) remembers the last acknowledged id
-and sends the missed message first. `admin http subscribers reset <id>` forgets it (the id is in `subscribers list`).
-
-Tokens: the broker command keeps its own `tokens.txt` in
-`~/lab4-manual/<proto>-broker/` and never overwrites it. Add a line while the
-broker runs and the new token works on the next publish.
-
->>>>>>> Stashed changes
-Useful commands:
-
-```bash
-~/run-lab4.sh check     # binaries, Go, curl, python, ssh
-~/run-lab4.sh build     # rebuild the six Go binaries
-~/run-lab4.sh stop      # stop leftover Lab 4 processes
-~/run-lab4.sh status    # show processes and listeners
-```
-
-## Two devices
-
-The guided demo is local, which is the reliable way to check the three tasks.
-For a real two-device run:
-
-1. On the phone, start the broker and a tunnel:
-
-   ```bash
-   ~/run-lab4.sh broker http
-   ~/run-lab4.sh tunnel http
-   ```
-
-2. Use the printed `tcp://...` address on the PC:
-
-   ```powershell
-   .\run-lab4.ps1 subscribe http http://<printed-host>:<printed-port> grades
-   .\run-lab4.ps1 publish http http://<printed-host>:<printed-port> grades PC phone_Phn7kR2wZa3B
-   ```
-
-For gRPC use `broker grpc`, `tunnel grpc`, and `host:port` without `http://`.
-
-Direct LAN TCP is blocked in the current phone/PC environment, so the tunnel is
-the workaround. If the firewall is opened for TCP 8080/5000, the relay is not
-needed. The full cross-device evidence is in
-`Lab4/evidence/cross-device-android-2026-12-03/`.
-
-## Notes
-
-- The scripts run the Go binaries. All C# projects are also present and build
-  with .NET SDK 10; the report contains the C# build and interoperability
-  results.
-- Demo logs are written under `~/lab4-manual/` on the phone and
-  `%USERPROFILE%\lab4-manual\` on the PC.
-- The broker code is the same for the local demo and the two-device run.
+Start the broker with `broker -a 0.0.0.0:8080` (gRPC: `broker -p grpc`, which listens on every address on port
+5000). On the other device, run `publisher -b <address printed by the broker>:8080` (gRPC: `publisher -b
+<address>:5000`). On Windows, see "Other devices" in RUN-LAB4.md.

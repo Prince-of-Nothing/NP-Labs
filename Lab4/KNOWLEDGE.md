@@ -49,6 +49,10 @@ service Broker {
 
 ## Verified
 
+Round 8 (the single-implementation layout: one C# broker and Go clients per protocol): the guided demo passes 44 of 44
+for both protocols, `tests/runner_smoke.py` 48 of 48, and `tests/lab4_suite.py` **227 of 227**. The text below
+describes round 6, when a Go broker and C# clients also existed.
+
 Round 6, on the Windows PC (Windows 11, Go 1.27.4, .NET SDK 10.0.404), with the code of this round:
 
 - `Lab4/tests/lab4_suite.py`: **266 of 266 checks pass**. The checks cover the admin CLI (both brokers print the same
@@ -127,7 +131,7 @@ and the one to describe first.
 **Can several publishers write to one topic, and one subscriber receive all of them?** Yes, and the
 sender is the owner of each publisher's own token. Two publishers with different tokens wrote 30 messages
 each into one topic at the same time: the subscriber got all 60, each publisher's messages in order, and the
-ids on disk were 1..72 without a gap or a duplicate (Go and C# brokers, HTTP and gRPC). The per-topic lock
+ids on disk were 1..72 without a gap or a duplicate (HTTP and gRPC). The per-topic lock
 is what keeps the ids unique and the order the same for every subscriber.
 
 **A subscriber that is only a session has no state file. What then?** (optional, beyond the assignment)
@@ -172,10 +176,10 @@ so a file written by either language's admin is read by the other; the suite che
 
 **Why PBKDF2 and not SHA-256, bcrypt or argon2?** A fast hash such as plain SHA-256 can be tried with billions of guesses
 a second, which is only acceptable for random tokens of 128 bits, and the lab's sample tokens are short and readable. PBKDF2
-is in the standard library of both languages (Go `crypto/pbkdf2`, since Go 1.24, and .NET `Rfc2898DeriveBytes.Pbkdf2`).
-bcrypt and argon2 are not in either standard library, so the two brokers would need a third-party package each.
+is in the .NET standard library (`Rfc2898DeriveBytes.Pbkdf2`). bcrypt and argon2 are not, so the brokers would need a
+third-party package.
 
-**What does a publish cost?** One derivation per hashed line that is checked: about 70 ms per line on the Go broker here.
+**What does a publish cost?** One derivation per hashed line that is checked: about 70 ms per line, measured on the earlier Go broker (the C# broker uses the same 600000 iterations).
 The first publish with a token, for one version of the file, pays that; the broker then remembers the match in memory,
 keyed by the SHA-256 of the presented token, until the file changes. An **unknown** token is checked against every hashed
 line on every request. That is the honest limit of this design: a client can make the broker spend about 70 ms per line
@@ -228,7 +232,7 @@ had a bug here, found by the suite, and is fixed).
 
 **How do we know the files stay right?** The live walkthrough and the suite check the position file after each login (the
 newest acknowledged id per topic), the message log (`messages.journal` and `messages.json`: ids 1..n with no gap) and that
-`subscribers.txt` still holds hashes and no plain-text secret. Both HTTP and gRPC, Go and C#.
+`subscribers.txt` still holds hashes and no plain-text secret. Both HTTP and gRPC.
 
 **How is the code covered?** Go: the whole suite was run against binaries built with `go build -cover`; the coverage counts
 the broker, admin and client code. C#: the broker assemblies are driven in process by two xunit tests (`Lab4/tests/coverage-cs`)
@@ -251,16 +255,14 @@ The C# broker reads the body on a worker task with that deadline.
 ## Layout
 
 - `tests/lab4_suite.py` (the automated checks), `run-lab4.sh`, `run-lab4.ps1`, `run-lab4.cmd` (the runners, in the repository root)
-- `part1-http/broker`, `part1-http/publisher`, `part1-http/subscriber`
-- `part1-http/go/{broker,publisher,subscriber}`
-- `part2-grpc/broker`, `part2-grpc/publisher`, `part2-grpc/subscriber`
-- `part2-grpc/go/{broker,publisher,subscriber}`, `part2-grpc/go/pb` (generated)
+- `part1-http/broker` (C#), `part1-http/go/{publisher,subscriber}` (Go)
+- `part2-grpc/broker` (C#), `part2-grpc/go/{publisher,subscriber}` (Go), `part2-grpc/go/pb` (generated)
 - `part2-grpc/proto/broker.proto` (shared contract)
 
 ## Cross-device notes (2026-11-26)
 
 - `tokens.txt` is read again on every publish, so edits apply at once. It may be UTF-8 with
-  or without a BOM, or UTF-16 (Windows PowerShell 5 `>`); the Go brokers decode both. A read
+  or without a BOM, or UTF-16 (Windows PowerShell 5 `>`); the broker decodes both. A read
   error (file missing in the folder the broker started from, a lock, a folder with that name)
   refuses every publish and is logged once. Each broker logs the full path at startup and a
   line when the content changes. Go and C# brokers were both tested after this change (C# on Linux, .NET 10.0.115; the round 6 suite also passed on Windows with .NET 10.0.404).

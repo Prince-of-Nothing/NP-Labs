@@ -1,5 +1,8 @@
 # Lab 4 Codebase Structure Document
 
+> **Layout note.** This is an older plan. The project now has one implementation of each program: C# brokers and Go publishers/subscribers. The Go brokers and the C# clients named below were removed, and the builds are `lab4-<proto>-broker` (C#) and `lab4-<proto>-publisher|subscriber` (Go).
+
+
 This document maps every file, API, token format, and entry point in `Lab4/` so other agents can work without collisions.
 
 ---
